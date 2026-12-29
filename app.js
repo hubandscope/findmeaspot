@@ -37,7 +37,7 @@ const left = (s, d) => {
 const quote = (s, b) => {
   const n = nightsOf(b.from, b.to), pitch = n.reduce((t, d) => t + nightRate(s, d), 0);
   const hook = b.hook && s.price.hookup ? s.price.hookup * n.length : 0;
-  return { n: n.length, pitch, hook, total: pitch + hook, fee: (pitch + hook) * CONFIG.commission };
+  return { n: n.length, pitch, hook, fee: CONFIG.bookingFee, total: pitch + hook + CONFIG.bookingFee };
 };
 
 // ---------- state ----------
@@ -69,7 +69,7 @@ function matches() {
   const by = { auto: (a, b) => place ? a.d - b.d : rich(b) - rich(a) || a.d - b.d, near: (a, b) => a.d - b.d, price: (a, b) => (average(a) ?? 1e9) - (average(b) ?? 1e9) || a.d - b.d, name: (a, b) => a.name.localeCompare(b.name) }[f.sort];
   return r.sort(by);
 }
-const cost = s => { const a = average(s); return a == null ? '<span>Price not<br>published</span>' : a === 0 ? '<b>Free</b>' : `<b>${esc(money(a, s))}</b>${s.price.flat != null ? 'a night' : 'average<br>a night'}` };
+const cost = s => { const a = average(s); return a == null ? '<span>Price not<br>published</span>' : a === 0 ? '<b>Free</b>' : `<b>${esc(money(a, s))}</b>${s.price.flat != null ? 'a night' : 'average<br>a night'}${s.bookable && CONFIG.bookingFee ? `<br>+ ${esc(money(CONFIG.bookingFee, s))} a booking` : ''}` };
 const where = s => [s.place, s.region].filter(Boolean).join(', ');
 const remote = (p, w) => 'https://commons.wikimedia.org/wiki/Special:FilePath/' + p.page.split('/File:')[1] + '?width=' + w;
 const photo = (s, small) => s.photo ? `<img src="${esc((small && s.photo.small) || s.photo.file)}" alt="${esc(s.photo.title)}" loading="lazy">` : '';
@@ -123,6 +123,13 @@ function pins() {
 }
 
 // ---------- site page ----------
+// Caravan and Motorhome Club sites: we link to the club's prices, because its terms do not allow reusing them
+function clubPrice(s) {
+  const u = safeUrl(s.website) || '', guide = 'https://www.caravanclub.co.uk/uk-holidays/useful-information/price-guide/';
+  if (!/caravanclub\.co\.uk/i.test(u)) return '';
+  const cl = /certif/i.test(u);
+  return `<section><h2>Cost per night</h2><p>${cl ? 'This is a small Certificated Location, which sets its own price. Ask the site, or see its page on the Caravan and Motorhome Club website.' : 'The Caravan and Motorhome Club sets the price by date and pitch. Non-members pay £15 a night more, where the site takes them.'}</p><p>${cl ? `<a href="${esc(u)}">See this site on the club website</a>` : `<a href="https://bookings.caravanclub.co.uk/sites">Check dates and prices with the club</a> or read its <a href="${guide}">price guide</a>`}</p></section>`;
+}
 function sitePage(s) {
   current = s; if (bk.site !== s.id) bk = { site: s.id, from: null, to: null, month: null, hook: s.fac.electric === true, guests: 2 };
   const ks = Object.keys(FAC), yes = ks.filter(k => s.fac[k] === true), no = ks.filter(k => s.fac[k] === false), unk = ks.filter(k => s.fac[k] == null);
@@ -132,13 +139,14 @@ function sitePage(s) {
   $('#v-site').innerHTML = `<a class="back" href="#explore">${ico('back')}All sites</a>
   ${s.setting ? `<div class="hero">${scene(s.setting)}${s.example ? '<b class="tag">Example site, not a real place to stay</b>' : ''}</div>` : ''}
   ${s.photo ? `<figure><div class="hero">${photo(s)}</div><figcaption class="fine">${esc(s.photo.title)}. Photo by ${esc(s.photo.by)}, <a href="${esc(safeUrl(s.photo.licUrl) || '#')}">${esc(s.photo.lic)}</a>, via <a href="${esc(safeUrl(s.photo.page) || '#')}">Wikimedia Commons</a>. It may be some years old.</figcaption></figure>` : ''}
-  <div class="head"><div><h1>${esc(s.name)}</h1><p>${esc(where(s))}</p></div><div>${avg == null ? '<b>Price not published</b>' : avg === 0 ? '<span class="big">Free</span>' : `<span class="big">${esc(money(avg, s))}</span> ${seasonal ? 'average a night' : 'a night'}`}</div></div>
+  <div class="head"><div><h1>${esc(s.name)}</h1><p>${esc(where(s))}</p></div><div>${avg == null ? '<b>Price not published</b>' : avg === 0 ? '<span class="big">Free</span>' : `<span class="big">${esc(money(avg, s))}</span> ${seasonal ? 'average a night' : 'a night'}${s.bookable && CONFIG.bookingFee ? `<br><b>plus ${esc(money(CONFIG.bookingFee, s))} booking fee per stay</b>` : ''}`}</div></div>
   <div class="cols"><div>
   <section>${s.about ? `<p>${esc(s.about)}</p>` : ''}<p>${s.types ? (s.types.length > 1 ? 'Takes motorhomes, campervans and caravans' : s.types[0] === 'motorhome' ? 'Takes motorhomes and campervans only' : 'Takes caravans only') : 'Nobody has recorded whether this campsite takes campers or caravans, so check first'}${s.maxLength ? `, up to ${s.maxLength} m long` : ''}.${s.open === 'all' ? ' Open all year.' : s.openNote ? ` Open ${esc(s.openNote)}.` : Array.isArray(s.open) ? ` Open ${['January','February','March','April','May','June','July','August','September','October','November','December'][s.open[0]-1]} to ${['January','February','March','April','May','June','July','August','September','October','November','December'][s.open[1]-1]}.` : s.open ? ` Opening times: ${esc(s.open)}.` : ''}</p>${s.members ? `<p class="warn">These pitches are for ${esc(s.members)} members. Ask the site whether it also takes non-members.</p>` : ''}${tooLong ? `<p class="warn">Your vehicle filter allows up to ${f.len} m, which is longer than this site takes.</p>` : ''}</section>
   ${s.photoLink && !s.photo ? `<p><a href="${esc(safeUrl(s.photoLink.page) || '#')}">See a photo of this site on Wikimedia Commons</a> <span class="fine">by ${esc(s.photoLink.by)}</span></p>` : ''}
   <section><h2>Facilities</h2>${yes.length + no.length ? `<ul class="facs">${yes.map(k => li(k, '')).join('')}${no.map(k => li(k, 'no')).join('')}</ul>` : ''}${unk.length ? `<p class="fine">Not recorded, so ask the site: ${unk.map(k => FAC[k].replace(/^(?!Wi-Fi)./, x => x.toLowerCase())).join(', ')}.</p>` : ''}</section>
   ${seasonal ? `<section><h2>Cost per night</h2><div class="rates">${[['low', 'Nov to Mar'], ['mid', 'Apr to Jun, Sep, Oct'], ['high', 'Jul and Aug']].map(([k, l]) => `<div><span>${l}</span><i style="width:${s.price[k] / max * 100}%"></i><b>${esc(money(s.price[k], s))}</b></div>`).join('')}</div><p class="fine">For a pitch and two people. ${s.price.hookup ? `Electric hook-up adds ${esc(money(s.price.hookup, s))} a night.` : s.price.hookup === 0 ? 'Electric hook-up is included.' : 'There is no electric hook-up.'}</p></section>` : ''}
-  ${s.example || average(s) === 0 ? '' : `<section><h2>Cost per night</h2><p>${s.priceNote ? `Listed charge: ${esc(s.priceNote)}. ` : 'No price is recorded for this site. '}As a guide, a UK pitch with electric averages about £30 to £45 a night in 2026, according to <a href="https://www.swiftgroup.co.uk/resources/motorhome-site-pitch-costs/">Swift Group</a>.</p></section>`}
+  ${s.example || clubPrice(s) || average(s) === 0 ? '' : `<section><h2>Cost per night</h2><p>${s.priceNote ? `Listed charge: ${esc(s.priceNote)}. ` : 'No price is recorded for this site. '}As a guide, a UK pitch with electric averages about £30 to £45 a night in 2026, according to <a href="https://www.swiftgroup.co.uk/resources/motorhome-site-pitch-costs/">Swift Group</a>.</p></section>`}
+  ${clubPrice(s)}
   <section><h2>Eating and shopping nearby</h2>${s.near?.length ? `<ul class="near">${s.near.map(n => `<li>${ico(NEAR[n.kind]?.[1])}<span>${esc(n.name)}</span><span>${n.mi < .1 ? 'Under 0.1' : (+n.mi).toFixed(1)} miles</span></li>`).join('')}</ul>` : `<p class="fine">${s.near ? 'Nothing recorded within 3 miles.' : 'Not loaded for this area yet.'}</p>`}</section>
   <section><h2>Getting there</h2><p>${s.lat.toFixed(4)}, ${s.lon.toFixed(4)}. <a href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}">Get directions</a></p></section>
   </div><aside class="book" id="book"></aside></div>`;
@@ -158,9 +166,9 @@ function booking(msg) {
   const now = new Date(), limit = `${now.getFullYear() + 1}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   box.innerHTML = `<h2>Book a pitch</h2><div class="cal"><header><button type="button" id="pm" aria-label="Previous month" ${bk.month <= today.slice(0, 7) ? 'disabled' : ''}>${ico('left')}</button><b aria-live="polite">${first.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</b><button type="button" id="nm" aria-label="Next month" ${bk.month >= limit ? 'disabled' : ''}>${ico('right')}</button></header>
   <div class="grid">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<span>${d}</span>`).join('')}${'<span></span>'.repeat(pad)}${cells}</div></div>
-  <p role="status">${msg ? esc(msg) : !bk.from ? isOpen(s, m - 1) ? 'Pick your arrival date.' : 'The site is closed this month.' : !bk.to ? `Arriving ${nice(bk.from)}. Now pick your departure date.` : `${nice(bk.from)} to ${nice(bk.to)}${few <= 3 ? `. Only ${few} ${few === 1 ? 'pitch' : 'pitches'} left` : ''}`}</p>
+  <p role="status">${msg ? esc(msg) : !bk.from ? isOpen(s, m - 1) ? `Pick your arrival date. ${money(CONFIG.bookingFee, s)} booking fee is added once per stay.` : 'The site is closed this month.' : !bk.to ? `Arriving ${nice(bk.from)}. Now pick your departure date.` : `${nice(bk.from)} to ${nice(bk.to)}${few <= 3 ? `. Only ${few} ${few === 1 ? 'pitch' : 'pitches'} left` : ''}`}</p>
   <div class="two"><label class="fld">People<select id="guests">${[1, 2].map(i => `<option ${i === bk.guests ? 'selected' : ''}>${i}</option>`).join('')}</select></label>${s.price.hookup ? `<label class="chk"><input type="checkbox" id="hook" ${bk.hook ? 'checked' : ''}>Electric, ${esc(money(s.price.hookup, s))} a night</label>` : ''}</div>
-  ${q ? `<div class="sum"><div><span>Pitch, ${q.n} ${q.n === 1 ? 'night' : 'nights'}</span><span>${esc(money(q.pitch, s, 2))}</span></div>${q.hook ? `<div><span>Electric hook-up</span><span>${esc(money(q.hook, s, 2))}</span></div>` : ''}<div class="t"><span>Total</span><span>${esc(money(q.total, s, 2))}</span></div></div>` : ''}
+  ${q ? `<div class="sum"><div><span>Pitch, ${q.n} ${q.n === 1 ? 'night' : 'nights'}</span><span>${esc(money(q.pitch, s, 2))}</span></div>${q.hook ? `<div><span>Electric hook-up</span><span>${esc(money(q.hook, s, 2))}</span></div>` : ''}<div><span>Booking fee</span><span>${esc(money(q.fee, s, 2))}</span></div><div class="t"><span>Total</span><span>${esc(money(q.total, s, 2))}</span></div></div>` : ''}
   <button class="main" id="confirm" ${q ? '' : 'disabled'}>Make a trial booking</button><p class="fine">This is a trial. No payment is taken and nobody is contacted.</p>`;
 }
 $('#v-site').addEventListener('click', e => {
@@ -208,10 +216,10 @@ function ownersPage() {
     $('#v-owners').innerHTML = `<div class="stackv"><h1>Fill your pitches through FindMeAspot</h1><p>We are building online booking for campsites. It is not open yet, and listings are free.</p></div><div class="steps"><div><h2>Calendar link</h2><p>Share the iCal address of your booking calendar and we will read your booked dates.</p></div><div><h2>Booking system</h2><p>Connect the system you already use, so prices, free pitches and bookings pass both ways.</p></div><div><h2>Our own calendar</h2><p>Still using a paper diary? Manage your pitches here, with nothing else to connect.</p></div></div>`;
     return;
   }
-  $('#v-owners').innerHTML = `<div class="stackv"><h1>Fill your pitches through FindMeAspot</h1><p>Listing is free. The site pays a share of each booking, and the camper pays the same price as booking direct.</p></div>
-  <div class="calc"><div><label for="c1">Bookings a month: <b id="o1"></b><input type="range" id="c1" min="10" max="2000" step="10" value="${load('fma-c1', 200)}"></label><label for="c2">Average booking value: <b id="o2"></b><input type="range" id="c2" min="20" max="300" step="5" value="${load('fma-c2', 90)}"></label><label for="c3">Commission: <b id="o3"></b><input type="range" id="c3" min="3" max="20" value="${load('fma-c3', CONFIG.commission * 100)}"></label></div><div><strong id="rev"></strong>commission a month for FindMeAspot, before card fees and VAT</div></div>
+  $('#v-owners').innerHTML = `<div class="stackv"><h1>Fill your pitches through FindMeAspot</h1><p>Listing is free. The camper pays a ${money(CONFIG.bookingFee)} booking fee on each stay, and the site can also pay a commission.</p></div>
+  <div class="calc"><div><label for="c1">Bookings a month: <b id="o1"></b><input type="range" id="c1" min="10" max="2000" step="10" value="${load('fma-c1', 200)}"></label><label for="c2">Average booking value: <b id="o2"></b><input type="range" id="c2" min="20" max="300" step="5" value="${load('fma-c2', 90)}"></label><label for="c3">Commission: <b id="o3"></b><input type="range" id="c3" min="0" max="20" value="${load('fma-c3', CONFIG.commission * 100)}"></label></div><div><strong id="rev"></strong>a month for FindMeAspot from booking fees and commission, before card fees and VAT</div></div>
   <div class="steps"><div><h2>Calendar link</h2><p>The site pastes in its iCal address and we read its booked dates every few minutes. Works for small sites, but a double booking is possible between checks.</p></div><div><h2>Booking system</h2><p>We connect to the system the site already uses, so prices, free pitches and bookings pass both ways as they change.</p></div><div><h2>Our own calendar</h2><p>Sites that still use a paper diary manage their pitches here, with nothing else to connect.</p></div></div><p class="fine" style="margin-top:28px">Planning page: the calculator shows what you type, and none of these connections is live yet.</p>`;
-  const up = () => { const [a, b, c] = ['c1', 'c2', 'c3'].map(i => { const v = +$('#' + i).value; save('fma-' + i, v); return v }); $('#o1').textContent = a.toLocaleString('en-GB'); $('#o2').textContent = money(b); $('#o3').textContent = c + '%'; $('#rev').textContent = money(Math.round(a * b * c / 100)) };
+  const up = () => { const [a, b, c] = ['c1', 'c2', 'c3'].map(i => { const v = +$('#' + i).value; save('fma-' + i, v); return v }); $('#o1').textContent = a.toLocaleString('en-GB'); $('#o2').textContent = money(b); $('#o3').textContent = c + '%'; $('#rev').textContent = money(Math.round(a * (CONFIG.bookingFee + b * c / 100))) };
   $$('.calc input').forEach(i => i.addEventListener('input', up)); up();
 }
 

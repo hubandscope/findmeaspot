@@ -1,6 +1,7 @@
 // Settings you are most likely to change.
 const CONFIG = {
   website: true,             // public website: street map and photos load from OpenStreetMap and Wikimedia
+  bookingFee: 3,             // pounds added to each booking, always shown beside the price
   commission: 0.10,          // share of each booking kept by FindMeAspot, paid by the site
   maxNights: 28,
   countries: { GB: { name: 'United Kingdom', locale: 'en-GB', currency: 'GBP' } }, // add a country here, then its sites in data/
