@@ -19,9 +19,14 @@ for s in S:
             for t,p in G.get((round(round(s['lat'],1)+i*.1,1),round(round(s['lon'],1)+j*.1,1)),()):
                 d=mi(s['lat'],s['lon'],p['la'],p['lo']);n=len(tok(s['name'])&tok(t))
                 if n and d<.7:
-                    sc=(n>0,-d)
+                    sc=(n/len(tok(s['name'])|tok(t)),-d)
                     if best is None or sc>best[0]:best=(sc,t)
-    if best:M[s['id']]=best[1]
+    if best:M[s['id']]=best
+# one photo belongs to one site: the closest name, then the shortest distance
+T={}
+for k,(sc,t) in M.items():
+    if t not in T or sc>T[t][0]:T[t]=(sc,k)
+M={k:t for t,(sc,k) in T.items()}
 print(len(C),'photos,',len(M),'sites matched,',len(set(M.values())),'files')
 json.dump(M,open(H+'work/ph/pairs.json','w'))
 for k,t in list(M.items())[:25]:print(next(s['name'] for s in S if s['id']==k),'<-',t)

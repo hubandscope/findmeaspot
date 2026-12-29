@@ -71,11 +71,11 @@ function matches() {
 }
 const cost = s => { const a = average(s); return a == null ? '<span>Price not<br>published</span>' : a === 0 ? '<b>Free</b>' : `<b>${esc(money(a, s))}</b>${s.price.flat != null ? 'a night' : 'average<br>a night'}` };
 const where = s => [s.place, s.region].filter(Boolean).join(', ');
-const remote = p => 'https://commons.wikimedia.org/wiki/Special:FilePath/' + p.page.split('/File:')[1] + '?width=800';
-const photo = s => s.photo ? `<img src="${esc(s.photo.file)}" alt="${esc(s.photo.title)}" loading="lazy">` : '';
+const remote = (p, w) => 'https://commons.wikimedia.org/wiki/Special:FilePath/' + p.page.split('/File:')[1] + '?width=' + w;
+const photo = (s, small) => s.photo ? `<img src="${esc((small && s.photo.small) || s.photo.file)}" alt="${esc(s.photo.title)}" loading="lazy">` : '';
 function card(s) {
   const has = Object.keys(FAC).filter(k => s.fac[k]);
-  return `<a class="card${s.setting || s.photo ? '' : ' nopic'}" href="#site-${esc(s.id)}">${s.setting || s.photo ? `<div class="pic">${photo(s) || scene(s.setting)}</div>` : ''}<div><h3>${esc(s.name)}</h3><p class="sub">${esc(where(s))}${centre ? `${where(s) ? ', ' : ''}${s.d.toFixed(s.d < 10 ? 1 : 0)} miles from ${esc(place[0])}` : ''}</p>
+  return `<a class="card${s.setting || s.photo ? '' : ' nopic'}" href="#site-${esc(s.id)}">${s.setting || s.photo ? `<div class="pic">${photo(s, true) || scene(s.setting)}</div>` : ''}<div><h3>${esc(s.name)}</h3><p class="sub">${esc(where(s))}${centre ? `${where(s) ? ', ' : ''}${s.d.toFixed(s.d < 10 ? 1 : 0)} miles from ${esc(place[0])}` : ''}</p>
   <div class="signs">${has.slice(0, 7).map(k => `<span title="${FAC[k]}">${ico(k)}</span>`).join('') || '<small class="fine">No facilities recorded yet</small>'}${s.members ? '</div><div class="sub">Club members, ask about others' : ''}${s.types ? '' : '</div><div class="sub">Camper access not confirmed'}${s.example ? '</div><div style="margin-top:7px"><b class="tag">Example site</b>' : ''}</div></div><div class="cost">${cost(s)}</div></a>`;
 }
 let result = [], onMap = [];
@@ -249,7 +249,7 @@ async function start(state) {
   window.claude?.hot?.snapshot?.(() => ({ bk }));
   const [geo, pl, ...sets] = await Promise.all([get('data/land.json', { type: 'FeatureCollection', features: [] }), get('data/places.json', []), ...CONFIG.files.map(u => get(u, []))]);
   places = pl; sites = sets.flat();
-  if (CONFIG.website) for (const s of sites) if (s.photoLink) s.photo = { ...s.photoLink, file: remote(s.photoLink) }; indexPlaces();
+  if (CONFIG.website) for (const s of sites) if (s.photoLink) s.photo = { ...s.photoLink, file: remote(s.photoLink, 960), small: remote(s.photoLink, 330) }; indexPlaces();
   const real = sites.filter(s => !s.example).length;
   $('#srcnote').innerHTML = real ? `${real.toLocaleString('en-GB')} real sites come from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL). Sites tagged Example are made up to show booking.` : 'These sites are made up to show how the app works.';
   initMap(geo); if (map && real) map.attributionControl.addAttribution('Sites © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>');
