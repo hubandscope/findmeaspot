@@ -1,0 +1,15 @@
+// Settings you are most likely to change.
+const CONFIG = {
+  website: true,             // public website: street map and photos load from OpenStreetMap and Wikimedia
+  commission: 0.10,          // share of each booking kept by FindMeAspot, paid by the site
+  maxNights: 28,
+  countries: { GB: { name: 'United Kingdom', locale: 'en-GB', currency: 'GBP' } }, // add a country here, then its sites in data/
+  start: { lat: 54.2, lon: -3.2, zoom: 6 },
+  files: ['data/partners.json', 'data/sites.json'],
+};
+const FAC = {
+  electric: 'Electric hook-up', water: 'Fresh water', waste: 'Waste disposal', toilets: 'Toilets', showers: 'Showers',
+  pool: 'Swimming pool', hard: 'Hardstanding', wifi: 'Wi-Fi', laundry: 'Laundry', dogs: 'Dogs welcome', shop: 'Shop on site',
+  food: 'Food on site', play: 'Play area', access: 'Accessible facilities', bbq: 'Barbecues allowed', winter: 'Open all year',
+};
+const NEAR = { food: ['Food', 'food'], pub: ['Pub', 'pub'], shop: ['Shopping', 'shop'], fuel: ['Fuel', 'fuel'], bus: ['Bus', 'bus'] };

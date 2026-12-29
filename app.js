@@ -1,0 +1,259 @@
+{
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ico = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k] || ''}</svg>`;
+const money = (n, s, dp) => new Intl.NumberFormat(CONFIG.countries[s?.country || 'GB'].locale, { style: 'currency', currency: s?.price?.cur || 'GBP', minimumFractionDigits: dp ?? (n % 1 ? 2 : 0), maximumFractionDigits: dp ?? (n % 1 ? 2 : 0) }).format(n);
+const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : null;
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true } catch { return false } };
+
+// ---------- dates (local calendar days, held as yyyy-mm-dd) ----------
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const day = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d) };
+const add = (s, n) => { const d = day(s); d.setDate(d.getDate() + n); return iso(d) };
+const nightsOf = (a, b) => { const r = []; for (let d = a; d < b; d = add(d, 1)) r.push(d); return r };
+const nice = s => day(s).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+
+// ---------- pricing and availability ----------
+const season = m => [6, 7].includes(m) ? 'high' : [3, 4, 5, 8, 9].includes(m) ? 'mid' : 'low';
+const isOpen = (s, m) => s.open === 'all' || !Array.isArray(s.open) || (m + 1 >= s.open[0] && m + 1 <= s.open[1]);
+const average = s => {
+  if (!s.price) return null;
+  if (s.price.flat != null) return s.price.flat;
+  const ms = [...Array(12).keys()].filter(m => isOpen(s, m));
+  return Math.round(ms.reduce((t, m) => t + s.price[season(m)], 0) / ms.length);
+};
+const nightRate = (s, d) => s.price.flat ?? s.price[season(day(d).getMonth())];
+let trips = load('fma-trips', []);
+// Example availability. A connected site would supply this from its own booking system.
+const left = (s, d) => {
+  if (d < iso(new Date()) || !isOpen(s, day(d).getMonth())) return 0;
+  let h = 7; for (const c of s.id + d) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+  h = (h ^ (h >>> 15)) >>> 0;
+  const wd = day(d).getDay(), busy = (season(day(d).getMonth()) === 'high' ? .55 : .3) + (wd === 5 || wd === 6 ? .35 : 0);
+  const free = Math.max(0, Math.round(s.pitches * (1 - busy) * ((h % 100) / 80) - 1));
+  return Math.max(0, free - trips.filter(t => t.site === s.id && t.from <= d && d < t.to).length);
+};
+const quote = (s, b) => {
+  const n = nightsOf(b.from, b.to), pitch = n.reduce((t, d) => t + nightRate(s, d), 0);
+  const hook = b.hook && s.price.hookup ? s.price.hookup * n.length : 0;
+  return { n: n.length, pitch, hook, total: pitch + hook, fee: (pitch + hook) * CONFIG.commission };
+};
+
+// ---------- state ----------
+let sites = [], places = [], shown = 30, map, layer, centre = null, current = null;
+const f = Object.assign({ q: '', type: '', len: 0, sort: 'auto', fac: [] }, load('fma-filters2', {}));
+let bk = { site: null, from: null, to: null, month: null, hook: true, guests: 2 };
+const miles = (a, b, c, d) => { const r = Math.PI / 180, x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2; return 7918 * Math.asin(Math.sqrt(x)) };
+let area = null; // map view the list is limited to; null means the search decides
+const low = t => t.toLowerCase().replace(/[’']/g, '').trim(), label = p => p[4] ? `${p[0]}, ${p[4]}` : p[0];
+let byName = new Map();
+const indexPlaces = () => { byName = new Map(); for (const p of places) for (const k of [low(p[0]), low(label(p))]) if (!byName.has(k)) byName.set(k, p) }; // places run city, town, village, suburb
+const suggest = q => { q = low(q); if (q.length < 2) return []; const r = []; for (const p of places) if (low(label(p)).startsWith(q)) { r.push(p); if (r.length === 8) break } return r };
+let place = null;
+function findPlace(q) {
+  q = low(q); if (!q) return null; if (byName.has(q)) return byName.get(q);
+  if (sites.some(s => low(s.name).includes(q))) return null;
+  return suggest(q)[0] || (q.includes(',') ? findPlace(q.split(',')[0]) : null);
+}
+function matches() {
+  const q = low(f.q);
+  centre = place ? [place[1], place[2]] : null;
+  let r = sites.filter(s => (!f.type || s.types?.includes(f.type)) && (!+f.len || !s.maxLength || s.maxLength >= +f.len) && f.fac.every(k => k === 'book' ? s.bookable : s.fac[k] === true));
+  if (q && !place) r = r.filter(s => low(`${s.name} ${s.place || ''} ${s.region || ''}`).includes(q));
+  const c = centre || (map ? [map.getCenter().lat, map.getCenter().lng] : [CONFIG.start.lat, CONFIG.start.lon]);
+  for (const s of r) s.d = miles(...c, s.lat, s.lon);
+  onMap = r;
+  if (area) r = r.filter(s => area.contains([s.lat, s.lon])); else if (place) r = r.filter(s => s.d <= 30);
+  const rich = s => (s.photo ? 6 : 0) + Object.keys(s.fac).length + (s.price ? 3 : 0) + (s.types ? 2 : 0) + (s.example ? -40 : 0);
+  const by = { auto: (a, b) => place ? a.d - b.d : rich(b) - rich(a) || a.d - b.d, near: (a, b) => a.d - b.d, price: (a, b) => (average(a) ?? 1e9) - (average(b) ?? 1e9) || a.d - b.d, name: (a, b) => a.name.localeCompare(b.name) }[f.sort];
+  return r.sort(by);
+}
+const cost = s => { const a = average(s); return a == null ? '<span>Price not<br>published</span>' : a === 0 ? '<b>Free</b>' : `<b>${esc(money(a, s))}</b>${s.price.flat != null ? 'a night' : 'average<br>a night'}` };
+const where = s => [s.place, s.region].filter(Boolean).join(', ');
+const remote = p => 'https://commons.wikimedia.org/wiki/Special:FilePath/' + p.page.split('/File:')[1] + '?width=800';
+const photo = s => s.photo ? `<img src="${esc(s.photo.file)}" alt="${esc(s.photo.title)}" loading="lazy">` : '';
+function card(s) {
+  const has = Object.keys(FAC).filter(k => s.fac[k]);
+  return `<a class="card${s.setting || s.photo ? '' : ' nopic'}" href="#site-${esc(s.id)}">${s.setting || s.photo ? `<div class="pic">${photo(s) || scene(s.setting)}</div>` : ''}<div><h3>${esc(s.name)}</h3><p class="sub">${esc(where(s))}${centre ? `${where(s) ? ', ' : ''}${s.d.toFixed(s.d < 10 ? 1 : 0)} miles from ${esc(place[0])}` : ''}</p>
+  <div class="signs">${has.slice(0, 7).map(k => `<span title="${FAC[k]}">${ico(k)}</span>`).join('') || '<small class="fine">No facilities recorded yet</small>'}${s.members ? '</div><div class="sub">Club members, ask about others' : ''}${s.types ? '' : '</div><div class="sub">Camper access not confirmed'}${s.example ? '</div><div style="margin-top:7px"><b class="tag">Example site</b>' : ''}</div></div><div class="cost">${cost(s)}</div></a>`;
+}
+let result = [], onMap = [];
+function refresh(keep) {
+  if (!keep) shown = 30;
+  save('fma-filters2', f); result = matches();
+  $('#count').textContent = result.length ? `${result.length.toLocaleString('en-GB')} ${result.length === 1 ? 'site' : 'sites'}${area ? ' in this map area' : place ? ` within 30 miles of ${place[0]}` : ''}` : 'No sites match here. Try removing a filter, zooming out or searching for another town.';
+  $('#list').innerHTML = result.slice(0, shown).map(card).join('');
+  $('#more').hidden = result.length <= shown;
+  $$('#chips button').forEach(b => b.setAttribute('aria-pressed', f.fac.includes(b.dataset.k)));
+  pins();
+}
+const follow = () => { if (map && $('#map').clientWidth) { area = map.getBounds(); refresh() } };
+
+// ---------- map ----------
+const css = n => { const e = document.createElement('i'); e.style.color = `var(${n})`; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c };
+let land, towns;
+function initMap(geo) {
+  if (!window.L) { $('#map').textContent = 'The map could not load. The list still works.'; return }
+  map = L.map('map', { minZoom: 5, maxZoom: 14, maxBounds: [[46, -16], [63, 8]] }).setView([CONFIG.start.lat, CONFIG.start.lon], CONFIG.start.zoom);
+  map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>').addAttribution(CONFIG.website ? '' : 'Coastline: Natural Earth');
+  land = L.geoJSON(geo, { interactive: false }); const paint = () => land.setStyle({ color: css('--coast'), weight: 1, fillColor: css('--land'), fillOpacity: 1 });
+  paint(); land.addTo(map); matchMedia('(prefers-color-scheme:dark)').addEventListener('change', paint); const themeObs = new MutationObserver(paint); themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  if (CONFIG.website) { map.removeLayer(land); L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map); map.setMaxZoom(17) }
+  towns = L.layerGroup().addTo(map); layer = L.layerGroup().addTo(map);
+  map.on('moveend', () => innerWidth >= 800 ? follow() : pins()); const ro = new ResizeObserver(() => { if ($('#map').clientWidth) { map.invalidateSize(); innerWidth >= 800 ? follow() : pins() } }); ro.observe($('#map'));
+}
+const BIG = ['London', 'Birmingham', 'Manchester', 'Glasgow', 'Edinburgh', 'Cardiff', 'Belfast', 'Newcastle', 'Inverness', 'Plymouth', 'Norwich', 'Aberdeen'];
+function pins() {
+  if (!map || !$('#map').clientWidth) return;
+  const z = map.getZoom(), bounds = map.getBounds().pad(.1), cells = new Map();
+  layer.clearLayers(); towns.clearLayers();
+  const want = z >= 12 ? 'ctvs' : z >= 11 ? 'ctv' : z >= 9 ? 'ct' : z >= 8 ? 'c' : ''; let shownTowns = 0;
+  if (!CONFIG.website) for (const [n, a, b, k] of places) if ((want.includes(k) || (!want && k === 'c' && BIG.includes(n))) && bounds.contains([a, b]) && shownTowns++ < 60) L.marker([a, b], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'town', html: esc(n), iconSize: null }) }).addTo(towns);
+  for (const s of onMap) { if (!bounds.contains([s.lat, s.lon])) continue; const p = map.project([s.lat, s.lon], z), k = z >= 14 ? s.id : `${Math.floor(p.x / 64)},${Math.floor(p.y / 64)}`; cells.has(k) ? cells.get(k).push(s) : cells.set(k, [s]) }
+  for (const g of cells.values()) {
+    if (g.length > 1) {
+      const c = [g.reduce((t, s) => t + s.lat, 0) / g.length, g.reduce((t, s) => t + s.lon, 0) / g.length];
+      L.marker(c, { title: `${g.length} sites, zoom in`, icon: L.divIcon({ className: 'pinm cl', html: `<b>${g.length}</b>`, iconSize: [0, 0] }) }).on('click', () => map.flyTo(c, Math.min(z + 2, 14), { duration: .4 })).addTo(layer);
+    } else {
+      const s = g[0], a = average(s);
+      L.marker([s.lat, s.lon], { title: s.name, icon: L.divIcon({ className: 'pinm' + (s.bookable ? ' bk' : ''), html: `<b>${a == null ? ico('van') : esc(money(a, s, 0))}</b>`, iconSize: [0, 0] }) }).on('click', () => { location.hash = 'site-' + s.id }).addTo(layer);
+    }
+  }
+}
+
+// ---------- site page ----------
+function sitePage(s) {
+  current = s; if (bk.site !== s.id) bk = { site: s.id, from: null, to: null, month: null, hook: s.fac.electric === true, guests: 2 };
+  const ks = Object.keys(FAC), yes = ks.filter(k => s.fac[k] === true), no = ks.filter(k => s.fac[k] === false), unk = ks.filter(k => s.fac[k] == null);
+  const li = (k, c) => `<li class="${c}"><span>${ico(k)}</span>${c ? 'No ' + FAC[k].replace(/^(?!Wi-Fi)./, x => x.toLowerCase()) : FAC[k]}</li>`;
+  const tooLong = +f.len && s.maxLength && s.maxLength < +f.len, avg = average(s);
+  const seasonal = s.price && s.price.flat == null, max = seasonal && s.price.high, web = safeUrl(s.website);
+  $('#v-site').innerHTML = `<a class="back" href="#explore">${ico('back')}All sites</a>
+  ${s.setting ? `<div class="hero">${scene(s.setting)}${s.example ? '<b class="tag">Example site, not a real place to stay</b>' : ''}</div>` : ''}
+  ${s.photo ? `<figure><div class="hero">${photo(s)}</div><figcaption class="fine">${esc(s.photo.title)}. Photo by ${esc(s.photo.by)}, <a href="${esc(safeUrl(s.photo.licUrl) || '#')}">${esc(s.photo.lic)}</a>, via <a href="${esc(safeUrl(s.photo.page) || '#')}">Wikimedia Commons</a>. It may be some years old.</figcaption></figure>` : ''}
+  <div class="head"><div><h1>${esc(s.name)}</h1><p>${esc(where(s))}</p></div><div>${avg == null ? '<b>Price not published</b>' : avg === 0 ? '<span class="big">Free</span>' : `<span class="big">${esc(money(avg, s))}</span> ${seasonal ? 'average a night' : 'a night'}`}</div></div>
+  <div class="cols"><div>
+  <section>${s.about ? `<p>${esc(s.about)}</p>` : ''}<p>${s.types ? (s.types.length > 1 ? 'Takes motorhomes, campervans and caravans' : s.types[0] === 'motorhome' ? 'Takes motorhomes and campervans only' : 'Takes caravans only') : 'Nobody has recorded whether this campsite takes campers or caravans, so check first'}${s.maxLength ? `, up to ${s.maxLength} m long` : ''}.${s.open === 'all' ? ' Open all year.' : s.openNote ? ` Open ${esc(s.openNote)}.` : Array.isArray(s.open) ? ` Open ${['January','February','March','April','May','June','July','August','September','October','November','December'][s.open[0]-1]} to ${['January','February','March','April','May','June','July','August','September','October','November','December'][s.open[1]-1]}.` : s.open ? ` Opening times: ${esc(s.open)}.` : ''}</p>${s.members ? `<p class="warn">These pitches are for ${esc(s.members)} members. Ask the site whether it also takes non-members.</p>` : ''}${tooLong ? `<p class="warn">Your vehicle filter allows up to ${f.len} m, which is longer than this site takes.</p>` : ''}</section>
+  ${s.photoLink && !s.photo ? `<p><a href="${esc(safeUrl(s.photoLink.page) || '#')}">See a photo of this site on Wikimedia Commons</a> <span class="fine">by ${esc(s.photoLink.by)}</span></p>` : ''}
+  <section><h2>Facilities</h2>${yes.length + no.length ? `<ul class="facs">${yes.map(k => li(k, '')).join('')}${no.map(k => li(k, 'no')).join('')}</ul>` : ''}${unk.length ? `<p class="fine">Not recorded, so ask the site: ${unk.map(k => FAC[k].replace(/^(?!Wi-Fi)./, x => x.toLowerCase())).join(', ')}.</p>` : ''}</section>
+  ${seasonal ? `<section><h2>Cost per night</h2><div class="rates">${[['low', 'Nov to Mar'], ['mid', 'Apr to Jun, Sep, Oct'], ['high', 'Jul and Aug']].map(([k, l]) => `<div><span>${l}</span><i style="width:${s.price[k] / max * 100}%"></i><b>${esc(money(s.price[k], s))}</b></div>`).join('')}</div><p class="fine">For a pitch and two people. ${s.price.hookup ? `Electric hook-up adds ${esc(money(s.price.hookup, s))} a night.` : s.price.hookup === 0 ? 'Electric hook-up is included.' : 'There is no electric hook-up.'}</p></section>` : ''}
+  ${s.example || average(s) === 0 ? '' : `<section><h2>Cost per night</h2><p>${s.priceNote ? `Listed charge: ${esc(s.priceNote)}. ` : 'No price is recorded for this site. '}As a guide, a UK pitch with electric averages about £30 to £45 a night in 2026, according to <a href="https://www.swiftgroup.co.uk/resources/motorhome-site-pitch-costs/">Swift Group</a>.</p></section>`}
+  <section><h2>Eating and shopping nearby</h2>${s.near?.length ? `<ul class="near">${s.near.map(n => `<li>${ico(NEAR[n.kind]?.[1])}<span>${esc(n.name)}</span><span>${n.mi < .1 ? 'Under 0.1' : (+n.mi).toFixed(1)} miles</span></li>`).join('')}</ul>` : `<p class="fine">${s.near ? 'Nothing recorded within 3 miles.' : 'Not loaded for this area yet.'}</p>`}</section>
+  <section><h2>Getting there</h2><p>${s.lat.toFixed(4)}, ${s.lon.toFixed(4)}. <a href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}">Get directions</a></p></section>
+  </div><aside class="book" id="book"></aside></div>`;
+  if (s.bookable) booking(); else $('#book').innerHTML = `<h2>Book with the site</h2><p>This site does not take bookings through FindMeAspot yet.</p>${web ? `<a class="main" href="${esc(web)}">Visit the site's website ${ico('link')}</a>` : ''}${safeUrl(s.facebook) ? `<p><a href="${esc(s.facebook)}">${esc(s.name)} on Facebook</a></p>` : ''}${s.phone ? `<p>Phone: <a href="tel:${esc(s.phone.replace(/[^+\d]/g, ''))}">${esc(s.phone)}</a></p>` : ''}${!web && !s.phone ? '<p class="fine">No website or phone number is recorded.</p>' : ''}${s.source ? `<p class="fine">Details from <a href="${esc(safeUrl(s.source) || '#')}">${esc(s.sourceName || 'OpenStreetMap')}</a>. Check them with the site before you travel.</p>` : ''}`;
+}
+function booking(msg) {
+  const s = current, today = iso(new Date()), box = $('#book');
+  bk.month ??= today.slice(0, 7); let [y, m] = bk.month.split('-').map(Number);
+  const first = new Date(y, m - 1, 1), n = new Date(y, m, 0).getDate(), pad = (first.getDay() + 6) % 7;
+  const cells = Array.from({ length: n }, (_, i) => {
+    const d = `${bk.month}-${String(i + 1).padStart(2, '0')}`, free = left(s, d);
+    const canEnd = bk.from && !bk.to && d > bk.from && nightsOf(bk.from, d).length <= CONFIG.maxNights && nightsOf(bk.from, d).every(x => left(s, x) > 0);
+    const c = d === bk.from || d === bk.to ? 'end' : bk.to && d > bk.from && d < bk.to ? 'in' : '';
+    return `<button type="button" id="d-${d}" data-d="${d}" class="${c}" ${free || canEnd ? '' : 'disabled'} aria-label="${nice(d)}, ${free ? `${money(nightRate(s, d), s)}, ${free} pitches left` : canEnd ? 'check-out only' : 'not available'}">${i + 1}${free ? `<small>${esc(money(nightRate(s, d), s, 0))}</small>` : ''}</button>`;
+  }).join('');
+  const q = bk.to && quote(s, bk), few = q && Math.min(...nightsOf(bk.from, bk.to).map(d => left(s, d)));
+  const now = new Date(), limit = `${now.getFullYear() + 1}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  box.innerHTML = `<h2>Book a pitch</h2><div class="cal"><header><button type="button" id="pm" aria-label="Previous month" ${bk.month <= today.slice(0, 7) ? 'disabled' : ''}>${ico('left')}</button><b aria-live="polite">${first.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</b><button type="button" id="nm" aria-label="Next month" ${bk.month >= limit ? 'disabled' : ''}>${ico('right')}</button></header>
+  <div class="grid">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<span>${d}</span>`).join('')}${'<span></span>'.repeat(pad)}${cells}</div></div>
+  <p role="status">${msg ? esc(msg) : !bk.from ? isOpen(s, m - 1) ? 'Pick your arrival date.' : 'The site is closed this month.' : !bk.to ? `Arriving ${nice(bk.from)}. Now pick your departure date.` : `${nice(bk.from)} to ${nice(bk.to)}${few <= 3 ? `. Only ${few} ${few === 1 ? 'pitch' : 'pitches'} left` : ''}`}</p>
+  <div class="two"><label class="fld">People<select id="guests">${[1, 2].map(i => `<option ${i === bk.guests ? 'selected' : ''}>${i}</option>`).join('')}</select></label>${s.price.hookup ? `<label class="chk"><input type="checkbox" id="hook" ${bk.hook ? 'checked' : ''}>Electric, ${esc(money(s.price.hookup, s))} a night</label>` : ''}</div>
+  ${q ? `<div class="sum"><div><span>Pitch, ${q.n} ${q.n === 1 ? 'night' : 'nights'}</span><span>${esc(money(q.pitch, s, 2))}</span></div>${q.hook ? `<div><span>Electric hook-up</span><span>${esc(money(q.hook, s, 2))}</span></div>` : ''}<div class="t"><span>Total</span><span>${esc(money(q.total, s, 2))}</span></div></div>` : ''}
+  <button class="main" id="confirm" ${q ? '' : 'disabled'}>Make a trial booking</button><p class="fine">This is a trial. No payment is taken and nobody is contacted.</p>`;
+}
+$('#v-site').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || !current?.bookable) return;
+  let focus = b.id, msg;
+  if (b.id === 'pm' || b.id === 'nm') { const [y, m] = bk.month.split('-').map(Number); bk.month = iso(new Date(y, m - 1 + (b.id === 'nm' ? 1 : -1), 1)).slice(0, 7) }
+  else if (b.dataset.d) {
+    const d = b.dataset.d;
+    if (bk.from && !bk.to && d > bk.from) {
+      const ns = nightsOf(bk.from, d);
+      if (ns.length > CONFIG.maxNights) msg = `Stays can be up to ${CONFIG.maxNights} nights.`;
+      else if (ns.some(x => !left(current, x))) { msg = `Those dates include a full night. Your arrival is now ${nice(d)}.`; bk.from = d }
+      else bk.to = d;
+    } else if (left(current, d)) { bk.from = d; bk.to = null }
+  } else if (b.id === 'confirm') {
+    if (!bk.to || nightsOf(bk.from, bk.to).some(d => !left(current, d))) { booking('Those dates are no longer available.'); return }
+    const q = quote(current, bk), t = { id: 'T' + Date.now().toString(36).toUpperCase(), site: current.id, from: bk.from, to: bk.to, guests: bk.guests, hook: !!q.hook || current.price.hookup === 0, total: q.total, made: new Date().toISOString() };
+    trips = [...trips, t]; if (!save('fma-trips', trips)) toastNote = 'Your browser is not saving data, so this trip will disappear when you leave.';
+    bk = { ...bk, from: null, to: null }; location.hash = 'trips'; return;
+  } else return;
+  booking(msg); document.getElementById(focus)?.focus();
+});
+$('#v-site').addEventListener('change', e => { if (e.target.id === 'guests') bk.guests = +e.target.value; if (e.target.id === 'hook') { bk.hook = e.target.checked; booking(); $('#hook').focus() } });
+
+// ---------- trips ----------
+let toastNote = '';
+function tripsPage() {
+  const list = [...trips].sort((a, b) => a.from.localeCompare(b.from));
+  $('#v-trips').innerHTML = `<div class="stackv"><h1>My trips</h1><p>Trial bookings are kept in this browser only.</p>${toastNote ? `<p class="warn">${toastNote}</p>` : ''}</div>` + (list.length ? list.map(t => {
+    const s = sites.find(x => x.id === t.site); if (!s) return '';
+    const n = nightsOf(t.from, t.to).length;
+    return `<article class="trip"><div class="pic">${s.setting ? scene(s.setting) : ''}</div><div><h2>${esc(s.name)}</h2><p>${nice(t.from)} to ${nice(t.to)}, ${n} ${n === 1 ? 'night' : 'nights'}</p><p>${t.guests} ${t.guests === 1 ? 'person' : 'people'}, ${t.hook ? 'with electric' : 'no electric'}. ${esc(money(t.total, s, 2))} total.</p><p class="fine">Trial reference ${esc(t.id)}</p></div><div><button class="plain" data-cancel="${esc(t.id)}">Cancel</button></div></article>`;
+  }).join('') : `<p>You have no trips yet. <a href="#explore">Find a site</a> and pick your dates to try one.</p>`);
+}
+let undo = null;
+$('#v-trips').addEventListener('click', e => {
+  const id = e.target.dataset?.cancel;
+  if (id) { undo = trips.find(t => t.id === id); trips = trips.filter(t => t.id !== id); save('fma-trips', trips); tripsPage(); $('#v-trips .stackv').insertAdjacentHTML('beforeend', '<p role="status">Trip cancelled. <button class="plain" id="undo">Undo</button></p>'); $('#undo').focus() }
+  if (e.target.id === 'undo' && undo) { trips = [...trips, undo]; undo = null; save('fma-trips', trips); tripsPage() }
+});
+
+// ---------- owners ----------
+function ownersPage() {
+  if (CONFIG.website) {
+    $('#v-owners').innerHTML = `<div class="stackv"><h1>Fill your pitches through FindMeAspot</h1><p>We are building online booking for campsites. It is not open yet, and listings are free.</p></div><div class="steps"><div><h2>Calendar link</h2><p>Share the iCal address of your booking calendar and we will read your booked dates.</p></div><div><h2>Booking system</h2><p>Connect the system you already use, so prices, free pitches and bookings pass both ways.</p></div><div><h2>Our own calendar</h2><p>Still using a paper diary? Manage your pitches here, with nothing else to connect.</p></div></div>`;
+    return;
+  }
+  $('#v-owners').innerHTML = `<div class="stackv"><h1>Fill your pitches through FindMeAspot</h1><p>Listing is free. The site pays a share of each booking, and the camper pays the same price as booking direct.</p></div>
+  <div class="calc"><div><label for="c1">Bookings a month: <b id="o1"></b><input type="range" id="c1" min="10" max="2000" step="10" value="${load('fma-c1', 200)}"></label><label for="c2">Average booking value: <b id="o2"></b><input type="range" id="c2" min="20" max="300" step="5" value="${load('fma-c2', 90)}"></label><label for="c3">Commission: <b id="o3"></b><input type="range" id="c3" min="3" max="20" value="${load('fma-c3', CONFIG.commission * 100)}"></label></div><div><strong id="rev"></strong>commission a month for FindMeAspot, before card fees and VAT</div></div>
+  <div class="steps"><div><h2>Calendar link</h2><p>The site pastes in its iCal address and we read its booked dates every few minutes. Works for small sites, but a double booking is possible between checks.</p></div><div><h2>Booking system</h2><p>We connect to the system the site already uses, so prices, free pitches and bookings pass both ways as they change.</p></div><div><h2>Our own calendar</h2><p>Sites that still use a paper diary manage their pitches here, with nothing else to connect.</p></div></div><p class="fine" style="margin-top:28px">Planning page: the calculator shows what you type, and none of these connections is live yet.</p>`;
+  const up = () => { const [a, b, c] = ['c1', 'c2', 'c3'].map(i => { const v = +$('#' + i).value; save('fma-' + i, v); return v }); $('#o1').textContent = a.toLocaleString('en-GB'); $('#o2').textContent = money(b); $('#o3').textContent = c + '%'; $('#rev').textContent = money(Math.round(a * b * c / 100)) };
+  $$('.calc input').forEach(i => i.addEventListener('input', up)); up();
+}
+
+// ---------- routing ----------
+let scrollY0 = 0, last = '';
+function route() {
+  const h = location.hash.slice(1), s = h.startsWith('site-') && sites.find(x => x.id === h.slice(5));
+  const v = s ? 'site' : h === 'trips' || h === 'owners' ? h : 'explore', box = innerWidth < 800 ? $('#v-explore') : $('.results');
+  if (last === 'explore' && v !== 'explore') scrollY0 = box.scrollTop;
+  for (const k of ['explore', 'site', 'trips', 'owners']) $('#v-' + k).hidden = k !== v;
+  $$('.top nav a').forEach(a => a.getAttribute('href') === '#' + v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  if (s) sitePage(s); else if (v === 'trips') tripsPage(); else if (v === 'owners') ownersPage(); else { map?.invalidateSize(); pins(); box.scrollTop = scrollY0 }
+  if (v !== 'explore') scrollTo(0, 0); last = v;
+}
+
+// ---------- start ----------
+$('#gobtn').innerHTML = ico('search');
+$('#chips').innerHTML = [['book', 'Trial booking'], ...Object.entries(FAC)].map(([k, l]) => `<button type="button" data-k="${k}" aria-pressed="false">${ico(k === 'book' ? 'cal' : k)}${l}</button>`).join('');
+$('#q').value = f.q; $('#vtype').value = f.type; $('#vlen').value = f.len; $('#sort').value = f.sort;
+const search = () => {
+  f.q = $('#q').value; place = findPlace(f.q); area = null; refresh(); if (!map) return;
+  if (place) map.setView([place[1], place[2]], 10); else if (f.q && onMap.length) map.fitBounds(onMap.map(s => [s.lat, s.lon]), { maxZoom: 11, padding: [50, 50] }); else if (!f.q) map.setView([CONFIG.start.lat, CONFIG.start.lon], CONFIG.start.zoom);
+};
+$('#searchform').addEventListener('submit', e => { e.preventDefault(); search() });
+$('#q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); search() } }); // Safari can swallow the submit while suggestions show
+$('#q').addEventListener('change', search);
+$('#q').addEventListener('input', e => { const v = e.target.value; $('#towns').innerHTML = suggest(v).map(p => `<option value="${esc(label(p))}">`).join(''); if (!v || byName.has(low(v)) && v.includes(',')) search() });
+$('#chips').addEventListener('click', e => { const k = e.target.closest('button')?.dataset.k; if (!k) return; f.fac = f.fac.includes(k) ? f.fac.filter(x => x !== k) : [...f.fac, k]; refresh() });
+for (const [id, k] of [['vtype', 'type'], ['vlen', 'len'], ['sort', 'sort']]) $('#' + id).addEventListener('change', e => { f[k] = e.target.value; refresh() });
+$('#more').addEventListener('click', () => { shown += 30; refresh(true) });
+$('#toggle').addEventListener('click', () => { const view = map?.getBounds(), on = $('#v-explore').classList.toggle('showmap'); $('#toggle').textContent = on ? 'Show list' : 'Show map'; if (on) { map?.invalidateSize(); if (map && !area && place) map.setView([place[1], place[2]], 10); pins() } else if (map) { area = null; if (map.getZoom() > CONFIG.start.zoom) area = view; refresh() } });
+const get = (u, d) => fetch(u).then(r => r.ok ? r.json() : d).catch(() => d);
+async function start(state) {
+  if (state?.bk) bk = state.bk;
+  window.claude?.hot?.snapshot?.(() => ({ bk }));
+  const [geo, pl, ...sets] = await Promise.all([get('data/land.json', { type: 'FeatureCollection', features: [] }), get('data/places.json', []), ...CONFIG.files.map(u => get(u, []))]);
+  places = pl; sites = sets.flat();
+  if (CONFIG.website) for (const s of sites) if (s.photoLink) s.photo = { ...s.photoLink, file: remote(s.photoLink) }; indexPlaces();
+  const real = sites.filter(s => !s.example).length;
+  $('#srcnote').innerHTML = real ? `${real.toLocaleString('en-GB')} real sites come from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL). Sites tagged Example are made up to show booking.` : 'These sites are made up to show how the app works.';
+  initMap(geo); if (map && real) map.attributionControl.addAttribution('Sites © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>');
+  if (f.q) search(); else { refresh(); if (innerWidth >= 800) follow() } route(); addEventListener('hashchange', route);
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
