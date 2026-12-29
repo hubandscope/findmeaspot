@@ -76,7 +76,7 @@ function findPlace(q) {
 function matches() {
   const q = low(f.q);
   centre = place ? [place[1], place[2]] : null;
-  let r = sites.filter(s => (!f.type || s.types?.includes(f.type)) && (!+f.len || !s.maxLength || s.maxLength >= +f.len) && f.fac.every(k => k === 'book' ? s.bookable : s.fac[k] === true));
+  let r = sites.filter(s => (!f.type || s.types?.includes(f.type)) && (!+f.len || !s.maxLength || s.maxLength >= +f.len) && f.fac.every(k => k === 'book' ? s.bookable : k === 'photo' ? s.photo : s.fac[k] === true));
   if (q && !place) r = r.filter(s => low(`${s.name} ${s.place || ''} ${s.region || ''}`).includes(q));
   const c = centre || (map ? [map.getCenter().lat, map.getCenter().lng] : [CONFIG.start.lat, CONFIG.start.lon]);
   for (const s of r) s.d = miles(...c, s.lat, s.lon);
@@ -90,10 +90,37 @@ const cost = s => { const a = average(s); return a == null ? '<span>Price not<br
 const where = s => [s.place, s.region].filter(Boolean).join(', ');
 const remote = (p, w) => 'https://commons.wikimedia.org/wiki/Special:FilePath/' + p.page.split('/File:')[1] + '?width=' + w;
 const photo = (s, small) => s.photo ? `<img src="${esc((small && s.photo.small) || s.photo.file)}" alt="${esc(s.photo.title)}" loading="lazy">` : '';
+// Most sites have no photo of their own, so the website shows a freely licensed one taken close by, labelled as nearby.
+// It is looked up in the visitor's browser when a site comes into view; only the site's position is sent.
+const nearCache = load('fma-near', {}), waiting = []; let busy = 0;
+const DULL = /\b(sign|signpost|grave|tomb|memorial|bus|train|railway|diesel|locomotive|motorway|A\d+|M\d+|roundabout|substation|pylon|post ?box|phone|telephone|trig|bench ?mark|manhole|toilets?|car park|garage|warehouse|industrial|sewage|works|closed|derelict|ruin|police|crash|flight|aircraft|boeing|airbus|man|woman|men|women|lad|boy|girl|people|child|children|interior|font|plaque|map|logo|muddy|rubbish|wedding|portrait|detail|estate|housing|school|entrance|gate|junction|road|street|lane|avenue|close|house|hoarding|notice)\b/i;
+const FINE = /\b(camp\w*|caravan\w*|beach|bay|cove|cliffs?|coast\w*|harbour|sea|loch|lough|lake|llyn|reservoir|river|stream|falls|waterfall|valley|glen|dale|hills?|mountain\w*|fell|moor\w*|down|downs|view|panorama|wood\w*|forest|meadow|fields?|farmland|countryside|village|castle|abbey|bridge|canal|sunset|island|pub|inn)\b/i;
+async function askNear(s) {
+  const u = 'https://commons.wikimedia.org/w/api.php?' + new URLSearchParams({ origin: '*', action: 'query', format: 'json', formatversion: 2, generator: 'geosearch', ggscoord: `${s.lat}|${s.lon}`, ggsradius: 2000, ggslimit: 50, ggsnamespace: 6, prop: 'imageinfo|coordinates', colimit: 50, iilimit: 1, iiprop: 'url|extmetadata|mime|size', iiextmetadatafilter: 'Artist|LicenseShortName|LicenseUrl' });
+  const d = await (await fetch(u)).json(); if (d.error) throw new Error(d.error.code);
+  const plain = t => new DOMParser().parseFromString(t || '', 'text/html').body.textContent.trim().slice(0, 80); let best = null;
+  for (const p of d.query?.pages || []) {
+    const i = p.imageinfo?.[0], c = p.coordinates?.[0], m = i?.extmetadata; if (!c || i.mime !== 'image/jpeg' || i.width < 400 || i.width < i.height) continue;
+    const title = p.title.slice(5).replace(/ - geograph.*$|\.\w+$/i, ''), by = plain(m?.Artist?.value), lic = plain(m?.LicenseShortName?.value); if (!by || !/^(CC|Public domain)/.test(lic)) continue;
+    const mi = miles(s.lat, s.lon, c.lat, c.lon), score = (FINE.test(title) ? 2 : 0) - (DULL.test(title) ? 4 : 0) - mi * 1.5;
+    if (!best || score > best.score) best = { score, title, by, lic, licUrl: m.LicenseUrl?.value || 'https://creativecommons.org/publicdomain/mark/1.0/', page: i.descriptionurl, mi: +mi.toFixed(1) };
+  }
+  return best && best.score > -4 ? best : null;
+}
+function nextNear() {
+  while (busy < 3 && waiting.length) {
+    const j = waiting.shift(); if (!j.want()) { j.done(null, true); continue }
+    busy++; askNear(j.s).then(p => { nearCache[j.s.id] = p || 0; const k = Object.keys(nearCache); if (k.length > 500) delete nearCache[k[0]]; save('fma-near', nearCache); j.done(p) }, () => { if (++j.tries < 4) setTimeout(() => { waiting.push(j); nextNear() }, 1200 * j.tries); else j.done(null, true) }).finally(() => { busy--; nextNear() });
+  }
+}
+const nearPhoto = (s, want) => new Promise(done => { if (s.id in nearCache) return done(nearCache[s.id] || null); waiting.push({ s, want, done, tries: 0 }); nextNear() });
+const showNear = (img, box, extra = '') => { img.onload = () => { if (box.isConnected) { box.innerHTML = extra; box.prepend(img) } } };
+const eye = 'IntersectionObserver' in window && new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { const b = e.target, s = sites.find(x => x.id === b.dataset.near); eye.unobserve(b); if (s) nearPhoto(s, () => b.isConnected).then(p => { if (!p) return; const i = new Image(); i.alt = `${p.title}, near ${s.name}`; showNear(i, b, '<span class="nb">Nearby</span>'); i.src = remote(p, 330) }) } }, { rootMargin: '150px' });
+const drawn = s => ['farm', 'hills', 'forest'][s.id.charCodeAt(s.id.length - 1) % 3]; // drawing shown until a photo arrives
 function card(s) {
   const has = Object.keys(FAC).filter(k => s.fac[k]);
-  return `<a class="card${s.setting || s.photo ? '' : ' nopic'}" href="#site-${esc(s.id)}">${s.setting || s.photo ? `<div class="pic">${photo(s, true) || scene(s.setting)}</div>` : ''}<div><h3>${esc(s.name)}</h3><p class="sub">${esc(where(s))}${centre ? `${where(s) ? ', ' : ''}${s.d.toFixed(s.d < 10 ? 1 : 0)} miles from ${esc(place[0])}` : ''}</p>
-  <div class="signs">${has.slice(0, 7).map(k => `<span title="${FAC[k]}">${ico(k)}</span>`).join('') || '<small class="fine">No facilities recorded yet</small>'}${s.members ? '</div><div class="sub">Club members, ask about others' : ''}${s.types ? '' : '</div><div class="sub">Camper access not confirmed'}${s.example ? '</div><div style="margin-top:7px"><b class="tag">Example site</b>' : ''}</div></div><div class="cost">${cost(s)}</div></a>`;
+  return `<a class="card${s.setting || s.photo || CONFIG.website ? '' : ' nopic'}" href="#site-${esc(s.id)}">${s.setting || s.photo ? `<div class="pic">${photo(s, true) || scene(s.setting)}</div>` : CONFIG.website ? `<div class="pic" data-near="${esc(s.id)}">${scene(drawn(s))}</div>` : ''}<div><h3>${esc(s.name)}</h3><p class="sub">${esc(where(s))}${centre ? `${where(s) ? ', ' : ''}${s.d.toFixed(s.d < 10 ? 1 : 0)} miles from ${esc(place[0])}` : ''}</p>
+  <div class="signs">${has.slice(0, 7).map(k => `<span class="k-${k}" title="${FAC[k]}">${ico(k)}</span>`).join('') || '<small class="fine">No facilities recorded yet</small>'}${s.members ? '</div><div class="sub">Club members, ask about others' : ''}${s.types ? '' : '</div><div class="sub">Camper access not confirmed'}${s.example ? '</div><div style="margin-top:7px"><b class="tag">Example site</b>' : ''}</div></div><div class="cost">${cost(s)}</div></a>`;
 }
 let result = [], onMap = [];
 function refresh(keep) {
@@ -102,6 +129,7 @@ function refresh(keep) {
   $('#count').textContent = result.length ? `${result.length.toLocaleString('en-GB')} ${result.length === 1 ? 'site' : 'sites'}${area ? ' in this map area' : place ? ` within 30 miles of ${place[0]}` : ''}` : 'No sites match here. Try removing a filter, zooming out or searching for another town.';
   if (postNote) $('#count').textContent = place ? `${postNote} ${$('#count').textContent}.` : postNote;
   $('#list').innerHTML = result.slice(0, shown).map(card).join('');
+  if (eye) $$('#list [data-near]').forEach(b => eye.observe(b));
   $('#more').hidden = result.length <= shown;
   $$('#chips button').forEach(b => b.setAttribute('aria-pressed', f.fac.includes(b.dataset.k)));
   pins();
@@ -136,7 +164,7 @@ function pins() {
       L.marker(c, { title: `${g.length} sites, zoom in`, icon: L.divIcon({ className: 'pinm cl', html: `<b>${g.length}</b>`, iconSize: [0, 0] }) }).on('click', () => map.flyTo(c, Math.min(z + 2, 14), { duration: .4 })).addTo(layer);
     } else {
       const s = g[0], a = average(s);
-      L.marker([s.lat, s.lon], { title: s.name, icon: L.divIcon({ className: 'pinm' + (s.bookable ? ' bk' : ''), html: `<b>${a == null ? ico('van') : esc(money(a, s, 0))}</b>`, iconSize: [0, 0] }) }).on('click', () => { location.hash = 'site-' + s.id }).addTo(layer);
+      L.marker([s.lat, s.lon], { title: s.name, icon: L.divIcon({ className: 'pinm' + (a != null ? ' pr' : ''), html: `<b>${a == null ? ico('van') : esc(money(a, s, 0))}</b>`, iconSize: [0, 0] }) }).on('click', () => { location.hash = 'site-' + s.id }).addTo(layer);
     }
   }
 }
@@ -152,12 +180,13 @@ function clubPrice(s) {
 function sitePage(s) {
   current = s; if (bk.site !== s.id) bk = { site: s.id, from: null, to: null, month: null, hook: s.fac.electric === true, guests: 2 };
   const ks = Object.keys(FAC), yes = ks.filter(k => s.fac[k] === true), no = ks.filter(k => s.fac[k] === false), unk = ks.filter(k => s.fac[k] == null);
-  const li = (k, c) => `<li class="${c}"><span>${ico(k)}</span>${c ? 'No ' + FAC[k].replace(/^(?!Wi-Fi)./, x => x.toLowerCase()) : FAC[k]}</li>`;
+  const li = (k, c) => `<li class="k-${k} ${c}"><span>${ico(k)}</span>${c ? 'No ' + FAC[k].replace(/^(?!Wi-Fi)./, x => x.toLowerCase()) : FAC[k]}</li>`;
   const tooLong = +f.len && s.maxLength && s.maxLength < +f.len, avg = average(s);
   const seasonal = s.price && s.price.flat == null, max = seasonal && s.price.high, web = safeUrl(s.website);
   $('#v-site').innerHTML = `<a class="back" href="#explore">${ico('back')}All sites</a>
   ${s.setting ? `<div class="hero">${scene(s.setting)}${s.example ? '<b class="tag">Example site, not a real place to stay</b>' : ''}</div>` : ''}
   ${s.photo ? `<figure><div class="hero">${photo(s)}</div><figcaption class="fine">${esc(s.photo.title)}. Photo by ${esc(s.photo.by)}, <a href="${esc(safeUrl(s.photo.licUrl) || '#')}">${esc(s.photo.lic)}</a>, via <a href="${esc(safeUrl(s.photo.page) || '#')}">Wikimedia Commons</a>. It may be some years old.</figcaption></figure>` : ''}
+  ${!s.photo && !s.setting && CONFIG.website ? `<figure id="nearfig"><div class="hero">${scene(drawn(s))}</div><figcaption class="fine">Drawing, not a picture of the site.</figcaption></figure>` : ''}
   <div class="head"><div><h1>${esc(s.name)}</h1><p>${esc(where(s))}</p></div><div>${avg == null ? '<b>Price not published</b>' : avg === 0 ? '<span class="big">Free</span>' : `<span class="big">${esc(money(avg, s))}</span> ${seasonal ? 'average a night' : 'a night'}${CONFIG.booking && s.bookable && CONFIG.bookingFee ? `<br><b>plus ${esc(money(CONFIG.bookingFee, s))} booking fee per stay</b>` : ''}`}</div></div>
   <div class="cols"><div>
   <section>${s.about ? `<p>${esc(s.about)}</p>` : ''}<p>${s.types ? (s.types.length > 1 ? 'Takes motorhomes, campervans and caravans' : s.types[0] === 'motorhome' ? 'Takes motorhomes and campervans only' : 'Takes caravans only') : 'Nobody has recorded whether this campsite takes campers or caravans, so check first'}${s.maxLength ? `, up to ${s.maxLength} m long` : ''}.${s.open === 'all' ? ' Open all year.' : s.openNote ? ` Open ${esc(s.openNote)}.` : Array.isArray(s.open) ? ` Open ${['January','February','March','April','May','June','July','August','September','October','November','December'][s.open[0]-1]} to ${['January','February','March','April','May','June','July','August','September','October','November','December'][s.open[1]-1]}.` : s.open ? ` Opening times: ${esc(s.open)}.` : ''}</p>${s.members ? `<p class="warn">These pitches are for ${esc(s.members)} members. Ask the site whether it also takes non-members.</p>` : ''}${tooLong ? `<p class="warn">Your vehicle filter allows up to ${f.len} m, which is longer than this site takes.</p>` : ''}</section>
@@ -166,10 +195,15 @@ function sitePage(s) {
   ${seasonal ? `<section><h2>Cost per night</h2><div class="rates">${[['low', 'Nov to Mar'], ['mid', 'Apr to Jun, Sep, Oct'], ['high', 'Jul and Aug']].map(([k, l]) => `<div><span>${l}</span><i style="width:${s.price[k] / max * 100}%"></i><b>${esc(money(s.price[k], s))}</b></div>`).join('')}</div><p class="fine">For a pitch and two people. ${s.price.hookup ? `Electric hook-up adds ${esc(money(s.price.hookup, s))} a night.` : s.price.hookup === 0 ? 'Electric hook-up is included.' : 'There is no electric hook-up.'}</p></section>` : ''}
   ${s.example || clubPrice(s) || average(s) === 0 ? '' : `<section><h2>Cost per night</h2><p>${s.priceNote ? `Listed charge: ${esc(s.priceNote)}. ` : 'No price is recorded for this site. '}As a guide, a UK pitch with electric averages about £30 to £45 a night in 2026, according to <a href="https://www.swiftgroup.co.uk/resources/motorhome-site-pitch-costs/">Swift Group</a>.</p></section>`}
   ${clubPrice(s)}
-  <section><h2>Eating and shopping nearby</h2>${s.near?.length ? `<ul class="near">${s.near.map(n => `<li>${ico(NEAR[n.kind]?.[1])}<span>${esc(n.name)}</span><span>${n.mi < .1 ? 'Under 0.1' : (+n.mi).toFixed(1)} miles</span></li>`).join('')}</ul>` : `<p class="fine">${s.near ? 'Nothing recorded within 3 miles.' : 'Not loaded for this area yet.'}</p>`}</section>
+  <section><h2>Eating and shopping nearby</h2>${s.near?.length ? `<ul class="near">${s.near.map(n => `<li class="n-${esc(n.kind)}">${ico(NEAR[n.kind]?.[1])}<span>${esc(n.name)}</span><span>${n.mi < .1 ? 'Under 0.1' : (+n.mi).toFixed(1)} miles</span></li>`).join('')}</ul>` : `<p class="fine">${s.near ? 'Nothing recorded within 3 miles.' : 'Not loaded for this area yet.'}</p>`}</section>
   <section><h2>Getting there</h2><p>${s.lat.toFixed(4)}, ${s.lon.toFixed(4)}. <a href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}">Get directions</a></p></section>
   </div><aside class="book" id="book"></aside></div>`;
-  if (CONFIG.booking && s.bookable) booking(); else $('#book').innerHTML = `<h2>Contact the site</h2><p>Check prices and free pitches, and book, with the site itself.</p>${web ? `<a class="main" href="${esc(web)}">Visit the site's website ${ico('link')}</a>` : ''}${safeUrl(s.facebook) ? `<p><a href="${esc(s.facebook)}">${esc(s.name)} on Facebook</a></p>` : ''}${s.phone ? `<p>Phone: <a href="tel:${esc(s.phone.replace(/[^+\d]/g, ''))}">${esc(s.phone)}</a></p>` : ''}${!web && !s.phone ? '<p class="fine">No website or phone number is recorded.</p>' : ''}${s.source ? `<p class="fine">Details from <a href="${esc(safeUrl(s.source) || '#')}">${esc(s.sourceName || 'OpenStreetMap')}</a>. Check them with the site before you travel.</p>` : ''}${CONFIG.ownerForm.url ? `<p class="fine">Do you run this site? <a href="#owners-${esc(s.id)}">Send us your details and photos</a>.</p>` : ''}`;
+  if ($('#nearfig')) nearPhoto(s, () => current === s).then(p => {
+    const g = $('#nearfig'); if (!p || current !== s || !g) return; const i = new Image(), b = g.querySelector('.hero'); i.alt = `${p.title}, near ${s.name}`;
+    i.onload = () => { if (!g.isConnected) return; b.innerHTML = '<b class="tag">Photo taken nearby</b>'; b.prepend(i); g.querySelector('figcaption').innerHTML = `The area around the site, not the site itself: ${esc(p.title)}, ${p.mi < .1 ? 'under 0.1' : esc(p.mi)} miles away. Photo by ${esc(p.by)}, <a href="${esc(safeUrl(p.licUrl) || '#')}">${esc(p.lic)}</a>, via <a href="${esc(safeUrl(p.page) || '#')}">Wikimedia Commons</a>. It may be some years old.` };
+    i.src = remote(p, 960);
+  });
+  if (CONFIG.booking && s.bookable) booking(); else $('#book').classList.add('contact'), $('#book').innerHTML = `<h2>Contact the site</h2><p>Check prices and free pitches, and book, with the site itself.</p>${web ? `<a class="main" href="${esc(web)}">Visit the site's website ${ico('link')}</a>` : ''}${safeUrl(s.facebook) ? `<p><a href="${esc(s.facebook)}">${esc(s.name)} on Facebook</a></p>` : ''}${s.phone ? `<p>Phone: <a href="tel:${esc(s.phone.replace(/[^+\d]/g, ''))}">${esc(s.phone)}</a></p>` : ''}${!web && !s.phone ? '<p class="fine">No website or phone number is recorded.</p>' : ''}${s.source ? `<p class="fine">Details from <a href="${esc(safeUrl(s.source) || '#')}">${esc(s.sourceName || 'OpenStreetMap')}</a>. Check them with the site before you travel.</p>` : ''}${CONFIG.ownerForm.url ? `<p class="fine">Do you run this site? <a href="#owners-${esc(s.id)}">Send us your details and photos</a>.</p>` : ''}`;
 }
 function booking(msg) {
   const s = current, today = iso(new Date()), box = $('#book');
@@ -252,7 +286,7 @@ function ownerForm(id) {
   if (formFor === key && $('#ownerform')) return;
   formFor = key; photos = [];
   const v = x => x ? `value="${esc(x)}"` : '', p = CONFIG.ownerForm.url;
-  $('#v-owners').innerHTML = `<div class="stackv"><h1>${s ? `Update ${esc(s.name)}` : 'Put your site on FindMeAspot'}</h1><p>Listings are free. ${p ? 'Send your details and photos, and we will check them and add them to the map.' : ''}${s ? ' Your changes replace what we show now.' : p ? ' Already listed? Find your site and use the link on its page.' : ''}</p></div>
+  $('#v-owners').innerHTML = `<div class="poster">${scene('coast')}</div><div class="stackv"><h1>${s ? `Update ${esc(s.name)}` : 'Put your site on FindMeAspot'}</h1><p>Listings are free. ${p ? 'Send your details and photos, and we will check them and add them to the map.' : ''}${s ? ' Your changes replace what we show now.' : p ? ' Already listed? Find your site and use the link on its page.' : ''}</p></div>
   ${p ? `<form id="ownerform" novalidate>
   <fieldset><legend>Your site</legend>${field('site', 'Site name', `required maxlength="100" ${v(s?.name)}`)}${field('postcode', 'Postcode', `required maxlength="10" autocomplete="postal-code"`)}${field('website', 'Website (optional)', `inputmode="url" maxlength="200" ${v(safeUrl(s?.website))}`)}${field('sitephone', 'Phone number to show campers (optional)', `type="tel" maxlength="30" ${v(s?.phone)}`)}</fieldset>
   <fieldset><legend>Who can stay</legend><div class="ticks"><label class="chk"><input type="checkbox" name="takes" value="Motorhomes and campervans" ${s?.types?.includes('motorhome') ? 'checked' : ''}>Motorhomes and campervans</label><label class="chk"><input type="checkbox" name="takes" value="Caravans" ${s?.types?.includes('caravan') ? 'checked' : ''}>Caravans</label></div>${field('pitches', 'Number of pitches (optional)', 'inputmode="numeric" maxlength="5"')}${field('maxlen', 'Longest vehicle, in metres (optional)', `inputmode="decimal" maxlength="5" ${v(s?.maxLength)}`)}${field('open', 'Opening dates (optional)', `maxlength="100" ${v(s?.openNote)}`, 'For example, 1 March to 31 October')}${field('price', 'Price per night (optional)', 'maxlength="150"', 'For example, £25 for a pitch and two people, plus £4 for electric')}</fieldset>
@@ -316,8 +350,8 @@ function route() {
 }
 
 // ---------- start ----------
-$('#gobtn').innerHTML = ico('search');
-$('#chips').innerHTML = [...(CONFIG.booking ? [['book', 'Trial booking']] : []), ...Object.entries(FAC)].map(([k, l]) => `<button type="button" data-k="${k}" aria-pressed="false">${ico(k === 'book' ? 'cal' : k)}${l}</button>`).join('');
+$('#gobtn').innerHTML = ico('search'); $('#poster').insertAdjacentHTML('afterbegin', scene('coast'));
+$('#chips').innerHTML = [...(CONFIG.booking ? [['book', 'Trial booking']] : []), ...Object.entries(FAC), ...(CONFIG.website ? [['photo', 'Photo of the site']] : [])].map(([k, l]) => `<button type="button" class="k-${k}" data-k="${k}" aria-pressed="false">${ico(k === 'book' ? 'cal' : k === 'photo' ? 'photo' : k)}${l}</button>`).join('');
 if (!CONFIG.booking) f.fac = f.fac.filter(k => k !== 'book'); $('#tripslink').hidden = !CONFIG.booking;
 $('#q').value = f.q; $('#vtype').value = f.type; $('#vlen').value = f.len; $('#sort').value = f.sort;
 let turn = 0;
@@ -342,7 +376,7 @@ async function start(state) {
   places = pl; outcodes = codes; sites = sets.flat();
   if (CONFIG.website) for (const s of sites) if (s.photoLink) s.photo = { ...s.photoLink, file: remote(s.photoLink, 960), small: remote(s.photoLink, 330) }; indexPlaces();
   const real = sites.filter(s => !s.example).length;
-  $('#srcnote').innerHTML = real ? `${real.toLocaleString('en-GB')} real sites come from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL). Postcodes contain OS data © Crown copyright and database right 2026, Royal Mail data © Royal Mail copyright and database right 2026, and ONS data under the <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/">Open Government Licence v3.0</a>.${CONFIG.booking ? ' Sites tagged Example are made up to show booking.' : ''}` : 'These sites are made up to show how the app works.';
+  $('#srcnote').innerHTML = real ? `${real.toLocaleString('en-GB')} real sites come from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL). Photos marked Nearby show the area around a site, not the site, and come from <a href="https://commons.wikimedia.org/">Wikimedia Commons</a>; open the site for the photographer and licence. Postcodes contain OS data © Crown copyright and database right 2026, Royal Mail data © Royal Mail copyright and database right 2026, and ONS data under the <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/">Open Government Licence v3.0</a>.${CONFIG.booking ? ' Sites tagged Example are made up to show booking.' : ''}` : 'These sites are made up to show how the app works.';
   initMap(geo); if (map && real) map.attributionControl.addAttribution('Sites © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>');
   if (f.q) await search(); else { refresh(); if (innerWidth >= 800) follow() } route(); addEventListener('hashchange', route);
 }

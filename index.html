@@ -4,16 +4,16 @@
 <meta name="robots" content="noindex"><!-- remove this tag at launch -->
 <meta name="description" content="Find UK campsites that take campervans, motorhomes, caravans and RVs, with facilities, prices and places nearby.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@800&family=Overpass:wght@400;600;700;800&display=swap">
 <link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="styles.css"></head>
 <body>
-<header class="top"><a class="logo" href="#explore"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 38C11 27 6 21 6 15a14 14 0 0 1 28 0c0 6-5 12-14 23Z" fill="#fff"/><path d="M11 20v-6a3 3 0 0 1 3-3h9c3 0 6 4 6 7v2h-3a3 3 0 0 1-6 0Z" fill="#6d3517"/><path d="M14 13.500h5v3h-5z" fill="#fff"/></svg>FindMeAspot</a>
+<header class="top"><a class="logo" href="#explore"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 38C11 27 6 21 6 15a14 14 0 0 1 28 0c0 6-5 12-14 23Z" fill="#fff"/><path d="M11 20v-6a3 3 0 0 1 3-3h9c3 0 6 4 6 7v2h-3a3 3 0 0 1-6 0Z" fill="#3f7314"/><path d="M14 13.500h5v3h-5z" fill="#fff"/></svg>FindMeAspot</a>
 <nav><a href="#explore">Find a site</a><a href="#trips" id="tripslink" hidden>My trips</a><a href="#owners">Site owners</a></nav></header>
 <main id="app">
 <section id="v-explore" class="explore">
  <div class="tools">
-  <h1>Where will you park up tonight?</h1>
+  <div class="poster" id="poster"><h1>Where will you park up tonight?</h1></div>
   <form id="searchform" role="search"><label class="sr" for="q">Town, postcode or site name</label><input id="q" list="towns" autocomplete="off" placeholder="Town, postcode or site name"><datalist id="towns"></datalist><button class="go" aria-label="Search" id="gobtn"></button></form>
   <div class="veh"><label>Vehicle<select id="vtype"><option value="">Any</option><option value="motorhome">Motorhome, campervan or RV</option><option value="caravan">Caravan</option></select></label>
   <label>Length<select id="vlen"><option value="0">Any</option><option value="6">Up to 6 m</option><option value="7.5">Up to 7.5 m</option><option value="9">Up to 9 m</option><option value="12">Up to 12 m</option></select></label>
