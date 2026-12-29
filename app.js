@@ -50,6 +50,23 @@ const low = t => t.toLowerCase().replace(/[’']/g, '').trim(), label = p => p[4
 let byName = new Map();
 const indexPlaces = () => { byName = new Map(); for (const p of places) for (const k of [low(p[0]), low(label(p))]) if (!byName.has(k)) byName.set(k, p) }; // places run city, town, village, suburb
 const suggest = q => { q = low(q); if (q.length < 2) return []; const r = []; for (const p of places) if (low(label(p)).startsWith(q)) { r.push(p); if (r.length === 8) break } return r };
+// ---------- postcodes (looked up in our own files, so nobody else sees what is typed) ----------
+let outcodes = {}, postNote = ''; const areas = {};
+async function findPostcode(q) {
+  postNote = ''; const t = q.toUpperCase().replace(/[^A-Z0-9]/g, ''), full = t.match(/^([A-Z]{1,2}\d[A-Z\d]?)(\d[A-Z]{2})$/), split = /\S\s+\d/.test(q.trim()), sector = (split || !outcodes[t]) && t.match(/^([A-Z]{1,2}\d[A-Z\d]?)(\d[A-Z]?)$/), m = full || sector;
+  if (outcodes[t] && !sector) return [t, ...outcodes[t], 'p'];
+  if (!m) return null;
+  const [, out, inn] = m, area = out.match(/^[A-Z]+/)[0], home = outcodes[out];
+  if (!home) { if (full) postNote = `We can't find the postcode ${out} ${inn}. Check it and try again.`; return null }
+  if (area !== 'BT') {
+    const file = await (areas[area] ??= get(`data/postcodes/${area}.json`, {})); if (!file[out]) delete areas[area];
+    const [la, lo, codes] = file[out] || [0, 0, ''], hits = [];
+    for (let i = 0; i < codes.length; i += 7) if (codes.startsWith(inn, i)) hits.push([la + parseInt(codes.slice(i + 3, i + 5), 36) / 1000, lo + parseInt(codes.slice(i + 5, i + 7), 36) / 1000]);
+    if (hits.length) return [`${out} ${inn}`, hits.reduce((n, h) => n + h[0], 0) / hits.length, hits.reduce((n, h) => n + h[1], 0) / hits.length, 'p'];
+    postNote = `We can't find ${out} ${inn}, so this shows the ${out} area.`;
+  } else postNote = `Northern Ireland postcodes are matched by district, so this shows ${out}.`;
+  return [out, ...home, 'p'];
+}
 let place = null;
 function findPlace(q) {
   q = low(q); if (!q) return null; if (byName.has(q)) return byName.get(q);
@@ -83,6 +100,7 @@ function refresh(keep) {
   if (!keep) shown = 30;
   save('fma-filters2', f); result = matches();
   $('#count').textContent = result.length ? `${result.length.toLocaleString('en-GB')} ${result.length === 1 ? 'site' : 'sites'}${area ? ' in this map area' : place ? ` within 30 miles of ${place[0]}` : ''}` : 'No sites match here. Try removing a filter, zooming out or searching for another town.';
+  if (postNote) $('#count').textContent = place ? `${postNote} ${$('#count').textContent}.` : postNote;
   $('#list').innerHTML = result.slice(0, shown).map(card).join('');
   $('#more').hidden = result.length <= shown;
   $$('#chips button').forEach(b => b.setAttribute('aria-pressed', f.fac.includes(b.dataset.k)));
@@ -108,6 +126,7 @@ function pins() {
   if (!map || !$('#map').clientWidth) return;
   const z = map.getZoom(), bounds = map.getBounds().pad(.1), cells = new Map();
   layer.clearLayers(); towns.clearLayers();
+  if (place?.[3] === 'p') L.circleMarker([place[1], place[2]], { radius: 9, color: '#fff', weight: 3, fillColor: '#1266b0', fillOpacity: 1 }).bindTooltip(esc(place[0]), { permanent: true, direction: 'bottom', offset: [0, 8] }).addTo(layer);
   const want = z >= 12 ? 'ctvs' : z >= 11 ? 'ctv' : z >= 9 ? 'ct' : z >= 8 ? 'c' : ''; let shownTowns = 0;
   if (!CONFIG.website) for (const [n, a, b, k] of places) if ((want.includes(k) || (!want && k === 'c' && BIG.includes(n))) && bounds.contains([a, b]) && shownTowns++ < 60) L.marker([a, b], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'town', html: esc(n), iconSize: null }) }).addTo(towns);
   for (const s of onMap) { if (!bounds.contains([s.lat, s.lon])) continue; const p = map.project([s.lat, s.lon], z), k = z >= 14 ? s.id : `${Math.floor(p.x / 64)},${Math.floor(p.y / 64)}`; cells.has(k) ? cells.get(k).push(s) : cells.set(k, [s]) }
@@ -239,9 +258,11 @@ function route() {
 $('#gobtn').innerHTML = ico('search');
 $('#chips').innerHTML = [['book', 'Trial booking'], ...Object.entries(FAC)].map(([k, l]) => `<button type="button" data-k="${k}" aria-pressed="false">${ico(k === 'book' ? 'cal' : k)}${l}</button>`).join('');
 $('#q').value = f.q; $('#vtype').value = f.type; $('#vlen').value = f.len; $('#sort').value = f.sort;
-const search = () => {
-  f.q = $('#q').value; place = findPlace(f.q); area = null; refresh(); if (!map) return;
-  if (place) map.setView([place[1], place[2]], 10); else if (f.q && onMap.length) map.fitBounds(onMap.map(s => [s.lat, s.lon]), { maxZoom: 11, padding: [50, 50] }); else if (!f.q) map.setView([CONFIG.start.lat, CONFIG.start.lon], CONFIG.start.zoom);
+let turn = 0;
+const search = async () => {
+  const mine = ++turn, q = $('#q').value, p = await findPostcode(q); if (mine !== turn) return;
+  f.q = q; place = p || (postNote ? null : findPlace(q)); area = null; refresh(); if (!map) return;
+  if (place) map.setView([place[1], place[2]], place[3] === 'p' ? 11 : 10); else if (f.q && onMap.length) map.fitBounds(onMap.map(s => [s.lat, s.lon]), { maxZoom: 11, padding: [50, 50] }); else if (!f.q) map.setView([CONFIG.start.lat, CONFIG.start.lon], CONFIG.start.zoom);
 };
 $('#searchform').addEventListener('submit', e => { e.preventDefault(); search() });
 $('#q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); search() } }); // Safari can swallow the submit while suggestions show
@@ -255,13 +276,13 @@ const get = (u, d) => fetch(u).then(r => r.ok ? r.json() : d).catch(() => d);
 async function start(state) {
   if (state?.bk) bk = state.bk;
   window.claude?.hot?.snapshot?.(() => ({ bk }));
-  const [geo, pl, ...sets] = await Promise.all([get('data/land.json', { type: 'FeatureCollection', features: [] }), get('data/places.json', []), ...CONFIG.files.map(u => get(u, []))]);
-  places = pl; sites = sets.flat();
+  const [codes, geo, pl, ...sets] = await Promise.all([get('data/outcodes.json', {}), get('data/land.json', { type: 'FeatureCollection', features: [] }), get('data/places.json', []), ...CONFIG.files.map(u => get(u, []))]);
+  places = pl; outcodes = codes; sites = sets.flat();
   if (CONFIG.website) for (const s of sites) if (s.photoLink) s.photo = { ...s.photoLink, file: remote(s.photoLink, 960), small: remote(s.photoLink, 330) }; indexPlaces();
   const real = sites.filter(s => !s.example).length;
-  $('#srcnote').innerHTML = real ? `${real.toLocaleString('en-GB')} real sites come from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL). Sites tagged Example are made up to show booking.` : 'These sites are made up to show how the app works.';
+  $('#srcnote').innerHTML = real ? `${real.toLocaleString('en-GB')} real sites come from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL). Postcodes contain OS data © Crown copyright and database right 2026, Royal Mail data © Royal Mail copyright and database right 2026, and ONS data under the <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/">Open Government Licence v3.0</a>. Sites tagged Example are made up to show booking.` : 'These sites are made up to show how the app works.';
   initMap(geo); if (map && real) map.attributionControl.addAttribution('Sites © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>');
-  if (f.q) search(); else { refresh(); if (innerWidth >= 800) follow() } route(); addEventListener('hashchange', route);
+  if (f.q) await search(); else { refresh(); if (innerWidth >= 800) follow() } route(); addEventListener('hashchange', route);
 }
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
 }
