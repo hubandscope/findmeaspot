@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8"><title>Connect the owner form</title><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="vendor/fonts.css"><link rel="stylesheet" href="styles.css"></head>
+<body><header class="top"><a class="logo" href="./">FindMeAspot</a></header>
+<main class="page"><form id="ownerform" method="post"><h1>Connect the owner form</h1>
+<p>Type the email address where site owners' details and photos should arrive. FormSubmit will email that address a confirmation link.</p>
+<label class="fld" for="addr">Your email address<input id="addr" type="email" required autocomplete="email"></label>
+<input type="hidden" name="message" value="Setting up the FindMeAspot site owner form"><input type="hidden" name="_subject" value="FindMeAspot form setup">
+<button class="main">Send the confirmation email</button>
+<p class="fine">The address goes straight from your browser to FormSubmit. It is not saved on this website. After you confirm, FormSubmit gives you a code that stands in for your address.</p></form></main>
+<script>
+document.getElementById('ownerform').addEventListener('submit', e => { e.target.action = 'https://formsubmit.co/' + encodeURIComponent(document.getElementById('addr').value.trim()) });
+</script></body></html>
