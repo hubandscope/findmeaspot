@@ -1,12 +1,15 @@
 // Settings you are most likely to change.
 const CONFIG = {
   website: true,             // public website: street map and photos load from OpenStreetMap and Wikimedia
+  booking: false,            // true brings back trial booking, fees, My trips and the example sites
+  ownerForm: { url: '', note: '' }, // where the site owner form is sent; while empty the page says it opens soon
   bookingFee: 3,             // pounds added to each booking, always shown beside the price
   commission: 0.10,          // share of each booking kept by FindMeAspot, paid by the site
   maxNights: 28,
   countries: { GB: { name: 'United Kingdom', locale: 'en-GB', currency: 'GBP' } }, // add a country here, then its sites in data/
   start: { lat: 54.2, lon: -3.2, zoom: 6 },
-  files: ['data/partners.json', 'data/sites.json'],
+  files: ['data/sites.json'],
+  bookingFiles: ['data/partners.json'], // invented example sites, loaded only when booking is true
 };
 const FAC = {
   electric: 'Electric hook-up', water: 'Fresh water', waste: 'Waste disposal', toilets: 'Toilets', showers: 'Showers',

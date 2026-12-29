@@ -86,7 +86,7 @@ function matches() {
   const by = { auto: (a, b) => place ? a.d - b.d : rich(b) - rich(a) || a.d - b.d, near: (a, b) => a.d - b.d, price: (a, b) => (average(a) ?? 1e9) - (average(b) ?? 1e9) || a.d - b.d, name: (a, b) => a.name.localeCompare(b.name) }[f.sort];
   return r.sort(by);
 }
-const cost = s => { const a = average(s); return a == null ? '<span>Price not<br>published</span>' : a === 0 ? '<b>Free</b>' : `<b>${esc(money(a, s))}</b>${s.price.flat != null ? 'a night' : 'average<br>a night'}${s.bookable && CONFIG.bookingFee ? `<br>+ ${esc(money(CONFIG.bookingFee, s))} a booking` : ''}` };
+const cost = s => { const a = average(s); return a == null ? '<span>Price not<br>published</span>' : a === 0 ? '<b>Free</b>' : `<b>${esc(money(a, s))}</b>${s.price.flat != null ? 'a night' : 'average<br>a night'}${CONFIG.booking && s.bookable && CONFIG.bookingFee ? `<br>+ ${esc(money(CONFIG.bookingFee, s))} a booking` : ''}` };
 const where = s => [s.place, s.region].filter(Boolean).join(', ');
 const remote = (p, w) => 'https://commons.wikimedia.org/wiki/Special:FilePath/' + p.page.split('/File:')[1] + '?width=' + w;
 const photo = (s, small) => s.photo ? `<img src="${esc((small && s.photo.small) || s.photo.file)}" alt="${esc(s.photo.title)}" loading="lazy">` : '';
@@ -158,7 +158,7 @@ function sitePage(s) {
   $('#v-site').innerHTML = `<a class="back" href="#explore">${ico('back')}All sites</a>
   ${s.setting ? `<div class="hero">${scene(s.setting)}${s.example ? '<b class="tag">Example site, not a real place to stay</b>' : ''}</div>` : ''}
   ${s.photo ? `<figure><div class="hero">${photo(s)}</div><figcaption class="fine">${esc(s.photo.title)}. Photo by ${esc(s.photo.by)}, <a href="${esc(safeUrl(s.photo.licUrl) || '#')}">${esc(s.photo.lic)}</a>, via <a href="${esc(safeUrl(s.photo.page) || '#')}">Wikimedia Commons</a>. It may be some years old.</figcaption></figure>` : ''}
-  <div class="head"><div><h1>${esc(s.name)}</h1><p>${esc(where(s))}</p></div><div>${avg == null ? '<b>Price not published</b>' : avg === 0 ? '<span class="big">Free</span>' : `<span class="big">${esc(money(avg, s))}</span> ${seasonal ? 'average a night' : 'a night'}${s.bookable && CONFIG.bookingFee ? `<br><b>plus ${esc(money(CONFIG.bookingFee, s))} booking fee per stay</b>` : ''}`}</div></div>
+  <div class="head"><div><h1>${esc(s.name)}</h1><p>${esc(where(s))}</p></div><div>${avg == null ? '<b>Price not published</b>' : avg === 0 ? '<span class="big">Free</span>' : `<span class="big">${esc(money(avg, s))}</span> ${seasonal ? 'average a night' : 'a night'}${CONFIG.booking && s.bookable && CONFIG.bookingFee ? `<br><b>plus ${esc(money(CONFIG.bookingFee, s))} booking fee per stay</b>` : ''}`}</div></div>
   <div class="cols"><div>
   <section>${s.about ? `<p>${esc(s.about)}</p>` : ''}<p>${s.types ? (s.types.length > 1 ? 'Takes motorhomes, campervans and caravans' : s.types[0] === 'motorhome' ? 'Takes motorhomes and campervans only' : 'Takes caravans only') : 'Nobody has recorded whether this campsite takes campers or caravans, so check first'}${s.maxLength ? `, up to ${s.maxLength} m long` : ''}.${s.open === 'all' ? ' Open all year.' : s.openNote ? ` Open ${esc(s.openNote)}.` : Array.isArray(s.open) ? ` Open ${['January','February','March','April','May','June','July','August','September','October','November','December'][s.open[0]-1]} to ${['January','February','March','April','May','June','July','August','September','October','November','December'][s.open[1]-1]}.` : s.open ? ` Opening times: ${esc(s.open)}.` : ''}</p>${s.members ? `<p class="warn">These pitches are for ${esc(s.members)} members. Ask the site whether it also takes non-members.</p>` : ''}${tooLong ? `<p class="warn">Your vehicle filter allows up to ${f.len} m, which is longer than this site takes.</p>` : ''}</section>
   ${s.photoLink && !s.photo ? `<p><a href="${esc(safeUrl(s.photoLink.page) || '#')}">See a photo of this site on Wikimedia Commons</a> <span class="fine">by ${esc(s.photoLink.by)}</span></p>` : ''}
@@ -169,7 +169,7 @@ function sitePage(s) {
   <section><h2>Eating and shopping nearby</h2>${s.near?.length ? `<ul class="near">${s.near.map(n => `<li>${ico(NEAR[n.kind]?.[1])}<span>${esc(n.name)}</span><span>${n.mi < .1 ? 'Under 0.1' : (+n.mi).toFixed(1)} miles</span></li>`).join('')}</ul>` : `<p class="fine">${s.near ? 'Nothing recorded within 3 miles.' : 'Not loaded for this area yet.'}</p>`}</section>
   <section><h2>Getting there</h2><p>${s.lat.toFixed(4)}, ${s.lon.toFixed(4)}. <a href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}">Get directions</a></p></section>
   </div><aside class="book" id="book"></aside></div>`;
-  if (s.bookable) booking(); else $('#book').innerHTML = `<h2>Book with the site</h2><p>This site does not take bookings through FindMeAspot yet.</p>${web ? `<a class="main" href="${esc(web)}">Visit the site's website ${ico('link')}</a>` : ''}${safeUrl(s.facebook) ? `<p><a href="${esc(s.facebook)}">${esc(s.name)} on Facebook</a></p>` : ''}${s.phone ? `<p>Phone: <a href="tel:${esc(s.phone.replace(/[^+\d]/g, ''))}">${esc(s.phone)}</a></p>` : ''}${!web && !s.phone ? '<p class="fine">No website or phone number is recorded.</p>' : ''}${s.source ? `<p class="fine">Details from <a href="${esc(safeUrl(s.source) || '#')}">${esc(s.sourceName || 'OpenStreetMap')}</a>. Check them with the site before you travel.</p>` : ''}`;
+  if (CONFIG.booking && s.bookable) booking(); else $('#book').innerHTML = `<h2>Contact the site</h2><p>Check prices and free pitches, and book, with the site itself.</p>${web ? `<a class="main" href="${esc(web)}">Visit the site's website ${ico('link')}</a>` : ''}${safeUrl(s.facebook) ? `<p><a href="${esc(s.facebook)}">${esc(s.name)} on Facebook</a></p>` : ''}${s.phone ? `<p>Phone: <a href="tel:${esc(s.phone.replace(/[^+\d]/g, ''))}">${esc(s.phone)}</a></p>` : ''}${!web && !s.phone ? '<p class="fine">No website or phone number is recorded.</p>' : ''}${s.source ? `<p class="fine">Details from <a href="${esc(safeUrl(s.source) || '#')}">${esc(s.sourceName || 'OpenStreetMap')}</a>. Check them with the site before you travel.</p>` : ''}${CONFIG.ownerForm.url ? `<p class="fine">Do you run this site? <a href="#owners-${esc(s.id)}">Send us your details and photos</a>.</p>` : ''}`;
 }
 function booking(msg) {
   const s = current, today = iso(new Date()), box = $('#book');
@@ -191,7 +191,7 @@ function booking(msg) {
   <button class="main" id="confirm" ${q ? '' : 'disabled'}>Make a trial booking</button><p class="fine">This is a trial. No payment is taken and nobody is contacted.</p>`;
 }
 $('#v-site').addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b || !current?.bookable) return;
+  const b = e.target.closest('button'); if (!b || !CONFIG.booking || !current?.bookable) return;
   let focus = b.id, msg;
   if (b.id === 'pm' || b.id === 'nm') { const [y, m] = bk.month.split('-').map(Number); bk.month = iso(new Date(y, m - 1 + (b.id === 'nm' ? 1 : -1), 1)).slice(0, 7) }
   else if (b.dataset.d) {
@@ -230,7 +230,8 @@ $('#v-trips').addEventListener('click', e => {
 });
 
 // ---------- owners ----------
-function ownersPage() {
+// The booking pitch to owners. Unused while CONFIG.booking is false.
+function bookingPitch() {
   if (CONFIG.website) {
     $('#v-owners').innerHTML = `<div class="stackv"><h1>Fill your pitches through FindMeAspot</h1><p>We are building online booking for campsites. It is not open yet, and listings are free.</p></div><div class="steps"><div><h2>Calendar link</h2><p>Share the iCal address of your booking calendar and we will read your booked dates.</p></div><div><h2>Booking system</h2><p>Connect the system you already use, so prices, free pitches and bookings pass both ways.</p></div><div><h2>Our own calendar</h2><p>Still using a paper diary? Manage your pitches here, with nothing else to connect.</p></div></div>`;
     return;
@@ -242,21 +243,82 @@ function ownersPage() {
   $$('.calc input').forEach(i => i.addEventListener('input', up)); up();
 }
 
+// The form owners fill in. Photos are made smaller here, which also strips the location hidden in phone photos.
+let photos = [], formFor = null;
+const field = (id, l, x = '', hint = '') => `<label class="fld" for="w-${id}">${l}${hint ? `<small id="h-${id}">${hint}</small>` : ''}<input id="w-${id}" name="${id}" ${hint ? `aria-describedby="h-${id}"` : ''} ${x}></label>`;
+const MAXP = 5;
+function ownerForm(id) {
+  const s = sites.find(x => x.id === id && !x.example), key = id || 'new';
+  if (formFor === key && $('#ownerform')) return;
+  formFor = key; photos = [];
+  const v = x => x ? `value="${esc(x)}"` : '', p = CONFIG.ownerForm.url;
+  $('#v-owners').innerHTML = `<div class="stackv"><h1>${s ? `Update ${esc(s.name)}` : 'Put your site on FindMeAspot'}</h1><p>Listings are free. ${p ? 'Send your details and photos, and we will check them and add them to the map.' : ''}${s ? ' Your changes replace what we show now.' : p ? ' Already listed? Find your site and use the link on its page.' : ''}</p></div>
+  ${p ? `<form id="ownerform" novalidate>
+  <fieldset><legend>Your site</legend>${field('site', 'Site name', `required maxlength="100" ${v(s?.name)}`)}${field('postcode', 'Postcode', `required maxlength="10" autocomplete="postal-code"`)}${field('website', 'Website (optional)', `inputmode="url" maxlength="200" ${v(safeUrl(s?.website))}`)}${field('sitephone', 'Phone number to show campers (optional)', `type="tel" maxlength="30" ${v(s?.phone)}`)}</fieldset>
+  <fieldset><legend>Who can stay</legend><div class="ticks"><label class="chk"><input type="checkbox" name="takes" value="Motorhomes and campervans" ${s?.types?.includes('motorhome') ? 'checked' : ''}>Motorhomes and campervans</label><label class="chk"><input type="checkbox" name="takes" value="Caravans" ${s?.types?.includes('caravan') ? 'checked' : ''}>Caravans</label></div>${field('pitches', 'Number of pitches (optional)', 'inputmode="numeric" maxlength="5"')}${field('maxlen', 'Longest vehicle, in metres (optional)', `inputmode="decimal" maxlength="5" ${v(s?.maxLength)}`)}${field('open', 'Opening dates (optional)', `maxlength="100" ${v(s?.openNote)}`, 'For example, 1 March to 31 October')}${field('price', 'Price per night (optional)', 'maxlength="150"', 'For example, £25 for a pitch and two people, plus £4 for electric')}</fieldset>
+  <fieldset><legend>Facilities</legend><p class="fine">Tick everything your site has.</p><div class="ticks">${Object.entries(FAC).map(([k, l]) => `<label class="chk"><input type="checkbox" name="fac" value="${l}" ${s?.fac[k] ? 'checked' : ''}>${l}</label>`).join('')}</div><label class="fld" for="w-about">About your site (optional)<textarea id="w-about" name="about" rows="4" maxlength="1500">${esc(s?.about)}</textarea></label></fieldset>
+  <fieldset><legend>Photos</legend><p class="fine">Up to ${MAXP} photos that you took or have permission to use.</p><div><input class="sr" type="file" id="w-photos" accept="image/*" multiple><label class="plain" for="w-photos">Choose photos</label></div><p id="photomsg" role="status"></p><div class="thumbs" id="thumbs"></div></fieldset>
+  <fieldset><legend>About you</legend>${field('name', 'Your name', 'required maxlength="100" autocomplete="name"')}${field('email', 'Your email', 'type="email" required maxlength="150" autocomplete="email"', 'Only used to check these details with you. Never shown on the site.')}<label class="chk"><input type="checkbox" id="w-ok" required>I run this site or can speak for it, and FindMeAspot may show these details and photos</label><input class="sr" name="_honey" tabindex="-1" autocomplete="off" aria-hidden="true"></fieldset>
+  <p id="formmsg" class="warn" role="alert" hidden></p><button class="main" id="send">Send my details</button><p class="fine">${CONFIG.ownerForm.note}</p></form>` : `<p id="ownerform" class="warn">The form for sending your details and photos opens soon.</p>`}`;
+}
+const shrink = async file => {
+  const u = URL.createObjectURL(file);
+  try {
+    const i = new Image(); i.src = u; await i.decode();
+    const k = Math.min(1, 1600 / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(i.naturalWidth * k)); c.height = Math.max(1, Math.round(i.naturalHeight * k)); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(i, 0, 0, c.width, c.height);
+    return await new Promise(r => c.toBlob(r, 'image/jpeg', .82));
+  } finally { URL.revokeObjectURL(u) }
+};
+const thumbs = () => { $$('#thumbs img').forEach(i => URL.revokeObjectURL(i.src)); $('#thumbs').innerHTML = photos.map((p, i) => `<div><img src="${URL.createObjectURL(p)}" alt="Photo ${i + 1}"><button type="button" class="plain" data-drop="${i}" aria-label="Remove photo ${i + 1}">Remove</button></div>`).join('') };
+$('#v-owners').addEventListener('change', async e => {
+  if (e.target.id !== 'w-photos') return;
+  const files = [...e.target.files], mine = formFor, msg = []; e.target.value = ''; $('#photomsg').textContent = 'Getting your photos ready'; let bad = 0, over = 0;
+  for (const x of files) {
+    if (photos.length >= MAXP) { over++; continue }
+    const b = await shrink(x).catch(() => null); if (formFor !== mine) return;
+    if (!b) bad++; else if (photos.length < MAXP) photos.push(b); else over++;
+  }
+  if (bad) msg.push(`${bad} ${bad === 1 ? 'file' : 'files'} could not be opened as a photo. Try a JPEG or PNG.`); if (over) msg.push(`Only the first ${MAXP} photos were kept.`);
+  $('#photomsg').textContent = msg.join(' ') || `${photos.length} ${photos.length === 1 ? 'photo' : 'photos'} ready to send.`; thumbs();
+});
+$('#v-owners').addEventListener('click', e => { const i = e.target.dataset?.drop; if (i == null) return; photos.splice(i, 1); thumbs(); $('#photomsg').textContent = `Photo removed. ${photos.length} left.`; ($('#thumbs button') || $('#w-photos')).focus() });
+$('#v-owners').addEventListener('submit', async e => {
+  if (e.target.id !== 'ownerform') return; e.preventDefault();
+  const t = e.target, say = (m, el) => { const b = $('#formmsg'); b.hidden = !m; b.textContent = m; $$('#ownerform [aria-invalid]').forEach(x => x.removeAttribute('aria-invalid')); if (el) { el.setAttribute('aria-invalid', 'true'); el.focus() } };
+  const val = n => t.elements[n].value.trim(), web = val('website');
+  for (const [n, m] of [['site', 'Enter the name of your site.'], ['postcode', 'Enter the postcode of your site.'], ['name', 'Enter your name.'], ['email', 'Enter your email address.']]) if (!val(n)) return say(m, t.elements[n]);
+  if (!/^[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}$/.test(val('postcode').toUpperCase().replace(/\s/g, ''))) return say('Enter a full UK postcode, such as DE4 4LT.', t.elements.postcode);
+  if (!t.elements.email.checkValidity()) return say('Check your email address. It should look like name@example.com.', t.elements.email);
+  if (!$('#w-ok').checked) return say('Tick the box to say we may show your details and photos.', $('#w-ok'));
+  say(''); const d = new FormData(), all = n => [...t.querySelectorAll(`[name=${n}]:checked`)].map(x => x.value).join(', ');
+  d.append('_subject', 'FindMeAspot site details: ' + val('site')); d.append('_template', 'table'); d.append('_honey', t.elements._honey.value);
+  for (const [k, x] of [['Site', val('site')], ['Listing', formFor === 'new' ? 'New site' : formFor], ['Postcode', val('postcode').toUpperCase()], ['Website', web], ['Site phone', val('sitephone')], ['Takes', all('takes')], ['Pitches', val('pitches')], ['Longest vehicle (m)', val('maxlen')], ['Open', val('open')], ['Price', val('price')], ['Facilities', all('fac')], ['About', val('about')], ['Name', val('name')], ['email', val('email')], ['Permission to show', 'Yes']]) if (x) d.append(k, x);
+  photos.forEach((p, i) => d.append(i ? 'photo' + (i + 1) : 'attachment', p, `photo-${i + 1}.jpg`));
+  const b = $('#send'), mine = formFor; b.disabled = true; b.textContent = 'Sending';
+  let ok = false; try { const r = await fetch(CONFIG.ownerForm.url, { method: 'POST', body: d, headers: { Accept: 'application/json' } }), j = await r.json().catch(() => ({})); ok = r.ok && String(j.success ?? true) !== 'false' } catch {}
+  if (formFor !== mine || !b.isConnected) return;
+  if (!ok) { b.disabled = false; b.textContent = 'Send my details'; return say('Your details were not sent. Check your connection and try again. Everything you typed is still here.') }
+  photos = []; formFor = null; $('#v-owners').innerHTML = '<div class="stackv" role="status"><h1>Thank you, we have your details</h1><p>We will check them and email you if anything is unclear.</p><p><a href="#explore">Back to the map</a></p></div>'; scrollTo(0, 0);
+});
+
 // ---------- routing ----------
 let scrollY0 = 0, last = '';
 function route() {
   const h = location.hash.slice(1), s = h.startsWith('site-') && sites.find(x => x.id === h.slice(5));
-  const v = s ? 'site' : h === 'trips' || h === 'owners' ? h : 'explore', box = innerWidth < 800 ? $('#v-explore') : $('.results');
+  const own = h === 'owners' || h.startsWith('owners-');
+  const v = s ? 'site' : own ? 'owners' : h === 'trips' && CONFIG.booking ? h : 'explore', box = innerWidth < 800 ? $('#v-explore') : $('.results');
   if (last === 'explore' && v !== 'explore') scrollY0 = box.scrollTop;
   for (const k of ['explore', 'site', 'trips', 'owners']) $('#v-' + k).hidden = k !== v;
   $$('.top nav a').forEach(a => a.getAttribute('href') === '#' + v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  if (s) sitePage(s); else if (v === 'trips') tripsPage(); else if (v === 'owners') ownersPage(); else { map?.invalidateSize(); pins(); box.scrollTop = scrollY0 }
+  if (s) sitePage(s); else if (v === 'trips') tripsPage(); else if (v === 'owners') ownerForm(h.slice(7)); else { map?.invalidateSize(); pins(); box.scrollTop = scrollY0 }
   if (v !== 'explore') scrollTo(0, 0); last = v;
 }
 
 // ---------- start ----------
 $('#gobtn').innerHTML = ico('search');
-$('#chips').innerHTML = [['book', 'Trial booking'], ...Object.entries(FAC)].map(([k, l]) => `<button type="button" data-k="${k}" aria-pressed="false">${ico(k === 'book' ? 'cal' : k)}${l}</button>`).join('');
+$('#chips').innerHTML = [...(CONFIG.booking ? [['book', 'Trial booking']] : []), ...Object.entries(FAC)].map(([k, l]) => `<button type="button" data-k="${k}" aria-pressed="false">${ico(k === 'book' ? 'cal' : k)}${l}</button>`).join('');
+if (!CONFIG.booking) f.fac = f.fac.filter(k => k !== 'book'); $('#tripslink').hidden = !CONFIG.booking;
 $('#q').value = f.q; $('#vtype').value = f.type; $('#vlen').value = f.len; $('#sort').value = f.sort;
 let turn = 0;
 const search = async () => {
@@ -276,11 +338,11 @@ const get = (u, d) => fetch(u).then(r => r.ok ? r.json() : d).catch(() => d);
 async function start(state) {
   if (state?.bk) bk = state.bk;
   window.claude?.hot?.snapshot?.(() => ({ bk }));
-  const [codes, geo, pl, ...sets] = await Promise.all([get('data/outcodes.json', {}), get('data/land.json', { type: 'FeatureCollection', features: [] }), get('data/places.json', []), ...CONFIG.files.map(u => get(u, []))]);
+  const [codes, geo, pl, ...sets] = await Promise.all([get('data/outcodes.json', {}), get('data/land.json', { type: 'FeatureCollection', features: [] }), get('data/places.json', []), ...[...(CONFIG.booking ? CONFIG.bookingFiles : []), ...CONFIG.files].map(u => get(u, []))]);
   places = pl; outcodes = codes; sites = sets.flat();
   if (CONFIG.website) for (const s of sites) if (s.photoLink) s.photo = { ...s.photoLink, file: remote(s.photoLink, 960), small: remote(s.photoLink, 330) }; indexPlaces();
   const real = sites.filter(s => !s.example).length;
-  $('#srcnote').innerHTML = real ? `${real.toLocaleString('en-GB')} real sites come from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL). Postcodes contain OS data © Crown copyright and database right 2026, Royal Mail data © Royal Mail copyright and database right 2026, and ONS data under the <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/">Open Government Licence v3.0</a>. Sites tagged Example are made up to show booking.` : 'These sites are made up to show how the app works.';
+  $('#srcnote').innerHTML = real ? `${real.toLocaleString('en-GB')} real sites come from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL). Postcodes contain OS data © Crown copyright and database right 2026, Royal Mail data © Royal Mail copyright and database right 2026, and ONS data under the <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/">Open Government Licence v3.0</a>.${CONFIG.booking ? ' Sites tagged Example are made up to show booking.' : ''}` : 'These sites are made up to show how the app works.';
   initMap(geo); if (map && real) map.attributionControl.addAttribution('Sites © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>');
   if (f.q) await search(); else { refresh(); if (innerWidth >= 800) follow() } route(); addEventListener('hashchange', route);
 }
