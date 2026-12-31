@@ -5,6 +5,7 @@ Find UK campsites that take campervans, motorhomes, caravans and RVs. A plain we
 - `config.js`: commission, countries, facility names
 - `data/sites.json`: real sites, from OpenStreetMap
 - `data/added.json`: sites added by hand, merged into `sites.json` by `tools/build.py`
+- `data/visit/`: things to do and places to visit, from OpenStreetMap, built by `tools/todo.py`
 - `data/partners.json`: invented example sites, loaded only when `booking` is true
 
 The site launches as an information site. Set `booking: true` in `config.js` to bring back the trial booking, fees and example sites; the trial takes no payment and contacts nobody. `ownerForm.url` in `config.js` is where the site owner form is sent; while it is empty the page says the form opens soon. The site asks search engines not to list it until the `robots` tag is removed from `index.html`.

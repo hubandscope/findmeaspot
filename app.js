@@ -169,6 +169,44 @@ function pins() {
   }
 }
 
+// ---------- things to do and places to visit ----------
+const tiles = {}; let tileList = null; const REACH = 15;
+async function visits(lat, lon) {
+  tileList ??= await get('data/visit/index.json', null); if (!tileList) return null;
+  const y = REACH / 69, x = REACH / (69 * Math.cos(lat * Math.PI / 180)), want = [];
+  for (let a = Math.floor(lat - y); a <= Math.floor(lat + y); a++) for (let b = Math.floor(lon - x); b <= Math.floor(lon + x); b++) if (tileList.includes(`${a}_${b}`)) want.push(`${a}_${b}`);
+  const got = await Promise.all(want.map(async k => tiles[k] ??= await get(`data/visit/${k}.json`, null)));
+  if (got.some(t => !t)) { for (const k of want) if (!tiles[k]) delete tiles[k]; return null }
+  // nearer places come first, and well documented ones count as a little closer
+  return got.flat().map(p => ({ name: p[0], lat: p[1], lon: p[2], kind: p[3], web: safeUrl(p[4]), known: p[5], mi: miles(lat, lon, p[1], p[2]) })).filter(p => p.mi <= REACH).map(p => ({ ...p, rank: p.mi - (p.known ? 5 : 0) - (p.web ? 2 : 0) })).sort((a, b) => a.rank - b.rank);
+}
+const visitHtml = (all, n) => VISIT.map(([title, kinds], g) => {
+  const L = all.filter(p => kinds[p.kind]), top = [], count = {};
+  for (const p of L) if (top.length < n && (count[p.kind] = (count[p.kind] || 0) + 1) <= Math.ceil(n / 2)) top.push(p);
+  for (const p of L) if (top.length < n && !top.includes(p)) top.push(p);
+  const rest = L.filter(p => !top.includes(p)).slice(0, 25), li = p => `<li class="v-${p.kind}">${ico('v-' + p.kind)}<span>${p.web ? `<a href="${esc(p.web)}">${esc(p.name)}</a>` : esc(p.name)}<small>${kinds[p.kind]}, ${p.mi < .1 ? 'under 0.1' : p.mi.toFixed(1)} miles. <a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}" aria-label="Map of ${esc(p.name)}">Map</a></small></span></li>`;
+  const near = (a, b) => a.mi - b.mi;
+  return `<div><h3>${title}</h3>${L.length ? `<ul class="near visit">${top.sort(near).map(li).join('')}</ul>${rest.length ? `<details><summary>Show ${rest.length} more</summary><ul class="near visit">${rest.sort(near).map(li).join('')}</ul></details>` : ''}` : `<p class="fine">Nothing recorded within ${REACH} miles.</p>`}</div>`;
+}).join('');
+const VISITNOTE = 'Distances are in a straight line. Check opening times and prices before you go.';
+let todoTurn = 0;
+async function todoPage(q) {
+  const box = $('#v-todo');
+  if (!$('#todoform')) box.innerHTML = `<div class="poster">${scene('lake')}</div><div class="stackv"><h1>Things to do and places to visit</h1><p>Castles, beaches, museums, walks with a view and rainy-day ideas, all within ${REACH} miles of where you're staying.</p><form id="todoform" role="search"><label class="sr" for="tq">Town or postcode</label><input id="tq" list="towns" autocomplete="off" placeholder="Town or postcode"><button class="go" aria-label="Search">${ico('search')}</button></form><p id="todomsg" role="status"></p></div><div class="visits" id="todolist"></div>`;
+  const mine = ++todoTurn; q = (q || $('#tq').value || f.q || '').trim(); $('#tq').value = q; const say = t => { $('#todomsg').innerHTML = t };
+  if (!q) { $('#todolist').innerHTML = ''; return say('Type a town or postcode to see what is nearby.') }
+  const old = postNote, p = await findPostcode(q) || (postNote ? null : findPlace(q)), note = postNote; postNote = old; if (mine !== todoTurn) return;
+  if (!p) { $('#todolist').innerHTML = ''; return say(esc(note || `We can't find ${q}. Try a nearby town or a postcode.`)) }
+  say('Looking nearby'); const all = await visits(p[1], p[2]); if (mine !== todoTurn) return;
+  if (!all) { $('#todolist').innerHTML = ''; return say('The places could not load. Check your connection and try again.') }
+  say(`${note ? esc(note) + ' ' : ''}<b>${all.length.toLocaleString('en-GB')} ${all.length === 1 ? 'place' : 'places'} within ${REACH} miles of ${esc(p[3] === 'p' ? p[0] : label(p))}.</b> <a href="#explore" id="todosites">See campsites near here</a>. ${VISITNOTE}`);
+  $('#todolist').innerHTML = visitHtml(all, 8);
+}
+$('#v-todo').addEventListener('submit', e => { e.preventDefault(); todoPage($('#tq').value) });
+$('#v-todo').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'tq') { e.preventDefault(); todoPage(e.target.value) } });
+$('#v-todo').addEventListener('input', e => { if (e.target.id === 'tq') $('#towns').innerHTML = suggest(e.target.value).map(p => `<option value="${esc(label(p))}">`).join('') });
+$('#v-todo').addEventListener('click', e => { if (e.target.id === 'todosites') { $('#q').value = $('#tq').value; search() } });
+
 // ---------- site page ----------
 // Caravan and Motorhome Club sites: we link to the club's prices, because its terms do not allow reusing them
 function clubPrice(s) {
@@ -196,8 +234,10 @@ function sitePage(s) {
   ${s.example || clubPrice(s) || average(s) === 0 ? '' : `<section><h2>Cost per night</h2><p>${s.priceNote ? `Listed charge: ${esc(s.priceNote)}. ` : 'No price is recorded for this site. '}As a guide, a UK pitch with electric averages about £30 to £45 a night in 2026, according to <a href="https://www.swiftgroup.co.uk/resources/motorhome-site-pitch-costs/">Swift Group</a>.</p></section>`}
   ${clubPrice(s)}
   <section><h2>Eating and shopping nearby</h2>${s.near?.length ? `<ul class="near">${s.near.map(n => `<li class="n-${esc(n.kind)}">${ico(NEAR[n.kind]?.[1])}<span>${esc(n.name)}</span><span>${n.mi < .1 ? 'Under 0.1' : (+n.mi).toFixed(1)} miles</span></li>`).join('')}</ul>` : `<p class="fine">${s.near ? 'Nothing recorded within 3 miles.' : 'Not loaded for this area yet.'}</p>`}</section>
+  <section><h2>Things to do and places to visit</h2><div class="visits" id="visits"><p class="fine">Looking nearby</p></div><p class="fine">${VISITNOTE}</p></section>
   <section><h2>Getting there</h2><p>${s.lat.toFixed(4)}, ${s.lon.toFixed(4)}. <a href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}">Get directions</a></p></section>
   </div><aside class="book" id="book"></aside></div>`;
+  visits(s.lat, s.lon).then(all => { if (current === s && $('#visits')) $('#visits').innerHTML = all ? visitHtml(all, 5) : '<p class="fine">The places could not load. Reload the page to try again.</p>' });
   if ($('#nearfig')) nearPhoto(s, () => current === s).then(p => {
     const g = $('#nearfig'); if (!p || current !== s || !g) return; const i = new Image(), b = g.querySelector('.hero'); i.alt = `${p.title}, near ${s.name}`;
     i.onload = () => { if (!g.isConnected) return; b.innerHTML = '<b class="tag">Photo taken nearby</b>'; b.prepend(i); g.querySelector('figcaption').innerHTML = `The area around the site, not the site itself: ${esc(p.title)}, ${p.mi < .1 ? 'under 0.1' : esc(p.mi)} miles away. Photo by ${esc(p.by)}, <a href="${esc(safeUrl(p.licUrl) || '#')}">${esc(p.lic)}</a>, via <a href="${esc(safeUrl(p.page) || '#')}">Wikimedia Commons</a>. It may be some years old.` };
@@ -341,11 +381,11 @@ let scrollY0 = 0, last = '';
 function route() {
   const h = location.hash.slice(1), s = h.startsWith('site-') && sites.find(x => x.id === h.slice(5));
   const own = h === 'owners' || h.startsWith('owners-');
-  const v = s ? 'site' : own ? 'owners' : h === 'trips' && CONFIG.booking ? h : 'explore', box = innerWidth < 800 ? $('#v-explore') : $('.results');
+  const v = s ? 'site' : own ? 'owners' : h === 'todo' ? h : h === 'trips' && CONFIG.booking ? h : 'explore', box = innerWidth < 800 ? $('#v-explore') : $('.results');
   if (last === 'explore' && v !== 'explore') scrollY0 = box.scrollTop;
-  for (const k of ['explore', 'site', 'trips', 'owners']) $('#v-' + k).hidden = k !== v;
+  for (const k of ['explore', 'site', 'todo', 'trips', 'owners']) $('#v-' + k).hidden = k !== v;
   $$('.top nav a').forEach(a => a.getAttribute('href') === '#' + v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  if (s) sitePage(s); else if (v === 'trips') tripsPage(); else if (v === 'owners') ownerForm(h.slice(7)); else { map?.invalidateSize(); pins(); box.scrollTop = scrollY0 }
+  if (s) sitePage(s); else if (v === 'todo') todoPage(); else if (v === 'trips') tripsPage(); else if (v === 'owners') ownerForm(h.slice(7)); else { map?.invalidateSize(); pins(); box.scrollTop = scrollY0 }
   if (v !== 'explore') scrollTo(0, 0); last = v;
 }
 

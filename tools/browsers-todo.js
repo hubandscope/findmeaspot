@@ -1,0 +1,9 @@
+const p=require('playwright-core'),H=process.env.HOME;Promise.all(['chromium','webkit','firefox'].flatMap(n=>[['wide',1280,850],['phone',375,780]].map(async([v,w,h])=>{const b=await p[n].launch(n=='chromium'?{executablePath:'/usr/bin/google-chrome',args:['--no-sandbox']}:{}),g=await b.newPage({viewport:{width:w,height:h}}),err=[];g.setDefaultTimeout(15000);g.on('pageerror',e=>err.push(e.message));
+await g.route('https://**/*',r=>r.abort());await g.goto('http://localhost:8124/index.html',{waitUntil:'domcontentloaded'});await g.waitForSelector('.card');
+await g.click('nav a[href="#todo"]');await g.waitForSelector('#todomsg');const empty=await g.textContent('#todomsg');const R=[];
+for(const q of ['Tintagel','TQ7 1AA','BT57 8XX','ZZ9 9ZZ','Nowhereville']){await g.fill('#tq',q);await g.press('#tq','Enter');await g.waitForFunction(()=>!/Looking/.test(document.querySelector('#todomsg').textContent));await g.waitForTimeout(300);R.push(q+': '+(await g.textContent('#todomsg')).slice(0,75)+' ['+await g.locator('#todolist li').count()+']')}
+await g.fill('#tq','Tintagel');await g.press('#tq','Enter');await g.waitForTimeout(600);await g.screenshot({path:`${H}/work/T${n}-${v}.png`});const o1=await g.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
+await g.click('#todosites');await g.waitForTimeout(700);const back=await g.textContent('#count')+' '+await g.inputValue('#q');
+const id=await g.$eval('.card',e=>e.getAttribute('href'));await g.evaluate(i=>location.hash=i,id);await g.waitForSelector('#visits ul, #visits .fine');await g.waitForTimeout(500);const n2=await g.locator('#visits li').count();const o2=await g.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
+if(v=='wide'||n=='chromium')await (await g.$('#visits')).screenshot({path:`${H}/work/V${n}-${v}.png`});
+console.log(n,v,'|',empty,'|',R.join(' | '),'|',back,'| site page',n2,'| overflow',o1,o2,err);await b.close()}))).catch(e=>console.log(e.message))

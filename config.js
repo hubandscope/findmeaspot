@@ -17,3 +17,8 @@ const FAC = {
   food: 'Food on site', play: 'Play area', access: 'Accessible facilities', bbq: 'Barbecues allowed', winter: 'Open all year',
 };
 const NEAR = { food: ['Food', 'food'], pub: ['Pub', 'pub'], shop: ['Shopping', 'shop'], fuel: ['Fuel', 'fuel'], bus: ['Bus', 'bus'] };
+const VISIT = [
+  ['Days out', { sight: 'Attraction', castle: 'Castle or country house', old: 'Historic site', museum: 'Museum', zoo: 'Zoo or aquarium', fun: 'Theme park' }],
+  ['Outdoors', { beach: 'Beach', view: 'Viewpoint', nature: 'Nature reserve or country park', garden: 'Garden', falls: 'Waterfall' }],
+  ['Activities and shows', { splash: 'Water park', boat: 'Boat hire', ride: 'Horse riding', bowl: 'Bowling', ice: 'Ice rink', film: 'Cinema', stage: 'Theatre' }],
+];

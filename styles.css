@@ -83,3 +83,7 @@ h1,h2,h3,legend,.logo{font-family:"Barlow Condensed","Arial Narrow",Overpass,san
 .tools .poster{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);background:var(--navy)}.tools .poster .scene{position:static;order:2}.tools .poster h1{color:#fff;text-shadow:none;align-self:center;padding:10px 16px}.card{border-radius:0}
 @media(max-width:520px){.tools h1{font-size:32px}}
 @media(min-width:521px){.tools h1{font-size:clamp(32px,2.8vw,40px)}}
+.visits{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:22px 30px;align-items:start}.visits h3{padding-bottom:8px}.visit small{display:block;color:var(--mute);font-size:14px}.near.visit li{align-items:start}details summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700;color:var(--link)}
+.v-sight{--k:#a86a00}.v-castle,.v-old{--k:#8a4b2a}.v-museum{--k:#7446bd}.v-zoo{--k:#24803f}.v-fun{--k:#c22f72}.v-beach,.v-falls,.v-boat{--k:#1173b8}.v-view{--k:#5b6b70}.v-nature{--k:#24803f}.v-garden{--k:#ad3384}.v-splash,.v-ice{--k:#0b7f9c}.v-ride{--k:#9b5418}.v-bowl,.v-film{--k:#d63c18}.v-stage{--k:#b52a2a}
+#todoform{max-width:560px}#v-todo .visits{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+@media(max-width:520px){.top nav{gap:14px}}
