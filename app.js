@@ -390,7 +390,7 @@ function route() {
 }
 
 // ---------- start ----------
-$('#gobtn').innerHTML = ico('search'); $('#poster').insertAdjacentHTML('afterbegin', scene('coast'));
+$('#gobtn').innerHTML = ico('search');
 $('#chips').innerHTML = [...(CONFIG.booking ? [['book', 'Trial booking']] : []), ...Object.entries(FAC), ...(CONFIG.website ? [['photo', 'Photo of the site']] : [])].map(([k, l]) => `<button type="button" class="k-${k}" data-k="${k}" aria-pressed="false">${ico(k === 'book' ? 'cal' : k === 'photo' ? 'photo' : k)}${l}</button>`).join('');
 if (!CONFIG.booking) f.fac = f.fac.filter(k => k !== 'book'); $('#tripslink').hidden = !CONFIG.booking;
 $('#q').value = f.q; $('#vtype').value = f.type; $('#vlen').value = f.len; $('#sort').value = f.sort;

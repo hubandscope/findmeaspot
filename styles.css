@@ -80,7 +80,7 @@ h1,h2,h3,legend,.logo{font-family:"Barlow Condensed","Arial Narrow",Overpass,san
 .top{border-bottom:5px solid var(--sun)}.top nav a{font-weight:600}
 .contact{background:var(--navy);border-color:var(--navy);color:#fff}.contact h2,.contact a:not(.main),.contact .fine{color:#fff}.contact .main{background:var(--sun);border-color:var(--sun);color:#17231a}
 .pinm.cl b{background:var(--navy)}#count{color:var(--link)}.near li{border-color:var(--line)}
-.tools .poster{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);background:var(--navy)}.tools .poster .scene{position:static;order:2}.tools .poster h1{color:#fff;text-shadow:none;align-self:center;padding:10px 16px}.card{border-radius:0}
+.card{border-radius:0}
 @media(max-width:520px){.tools h1{font-size:32px}}
 @media(min-width:521px){.tools h1{font-size:clamp(32px,2.8vw,40px)}}
 .visits{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:22px 30px;align-items:start}.visits h3{padding-bottom:8px}.visit small{display:block;color:var(--mute);font-size:14px}.near.visit li{align-items:start}details summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700;color:var(--link)}
